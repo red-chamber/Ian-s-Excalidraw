@@ -25,7 +25,7 @@ import { newElementWith } from "./mutateElement";
 import { getPositionAfterHeightChange } from "./sizeHelpers";
 import { computeBoundTextPosition } from "./textElement";
 import { getBoundTextElement } from "./boundText";
-import { measureText } from "./textMeasurements";
+import { measureText, measureTextElementRuns } from "./textMeasurements";
 import { wrapText } from "./textWrapping";
 import { isStickyNoteElement, isTextElement } from "./typeChecks";
 
@@ -710,6 +710,20 @@ export const getStickyNoteLayout = (
   const { fontFamily, lineHeight } = textElement;
 
   const fit = (fontSize: number): FontFit => {
+    if (textElement.textStyles?.length) {
+      const layout = measureTextElementRuns(
+        { ...textElement, fontSize },
+        maxWidth,
+        renderEnvironment,
+        originalText,
+      )!;
+      return {
+        text: layout.text,
+        fontSize,
+        width: layout.width,
+        height: layout.height,
+      };
+    }
     const font = getFontString({ fontFamily, fontSize });
     const text = wrapText(originalText, font, maxWidth, renderEnvironment);
     return {

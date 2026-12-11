@@ -50,6 +50,15 @@
     }
   }
 
+  .mobile-toolbar .App-toolbar__extra-tools-trigger--mobile {
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
   .mobile-toolbar .App-toolbar__extra-tools-dropdown {
     min-width: 160px;
     z-index: var(--zIndex-layerUI);

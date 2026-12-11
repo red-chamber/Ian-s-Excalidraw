@@ -8,6 +8,7 @@ import {
   FONT_FAMILY,
   getFontFamilyFallbacks,
   getCustomFontCSSFamily,
+  getLocalFontName,
   isCustomFontFamily,
   WINDOWS_EMOJI_FALLBACK_FONT,
 } from "./constants";
@@ -132,16 +133,22 @@ export const getFontFamilyString = ({
 }: {
   fontFamily: FontFamily;
 }) => {
-  // Custom font - referred to by its generated CSS name, never by the id
-  // itself (see `getCustomFontCSSFamily`), plus the generic fallbacks. Also
-  // covers a string we can't resolve (i.e. a bare "Comic Sans MS" kept by
-  // `restore`): its generated name matches no font, so it renders in the
-  // fallbacks on every machine rather than in whatever happens to be installed
+  // Resolved provider fonts use a generated CSS alias. The local provider
+  // opts into matching an installed family by its quoted name.
   if (isCustomFontFamily(fontFamily)) {
     const fallbacks = getFontFamilyFallbacks(fontFamily);
-    return `${getCustomFontCSSFamily(fontFamily)}${fallbacks
-      .map((x) => `, ${x}`)
-      .join("")}`;
+    const localName = getLocalFontName(fontFamily);
+    // Quote Windows family names as CSS strings. They can contain spaces,
+    // punctuation or non-Latin characters, and can come from a scene file.
+    const cssFamily = localName
+      ? '"' +
+        localName.replace(
+          /["\\\x00-\x1f\x7f]/g,
+          (char) => "\\" + char.charCodeAt(0).toString(16) + " ",
+        ) +
+        '"'
+      : getCustomFontCSSFamily(fontFamily);
+    return `${cssFamily}${fallbacks.map((x) => `, ${x}`).join("")}`;
   }
 
   for (const [fontFamilyString, id] of Object.entries(FONT_FAMILY)) {

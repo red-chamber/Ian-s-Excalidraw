@@ -18,13 +18,10 @@ export const InitializeApp = (props: Props) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const updateLang = async () => {
-      await setLanguage(currentLang);
-      setLoading(false);
-    };
     const currentLang =
       languages.find((lang) => lang.code === props.langCode) || defaultLang;
-    updateLang();
+    setLanguage(currentLang);
+    setLoading(false);
   }, [props.langCode]);
 
   return loading ? <LoadingMessage theme={props.theme} /> : props.children;

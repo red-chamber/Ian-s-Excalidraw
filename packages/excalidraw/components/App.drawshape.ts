@@ -113,7 +113,8 @@ export class AppDrawShape {
     const sameTarget =
       !!endpoints[0].target && endpoints[0].target === endpoints[1].target;
     const isMidpointSnappingEnabled =
-      app.state.isMidpointSnappingEnabled && !app.state.gridModeEnabled;
+      app.state.isMidpointSnappingEnabled &&
+      app.getEffectiveGridSize() === null;
 
     for (const { startOrEnd, globalPoint, target } of endpoints) {
       if (target) {
@@ -251,6 +252,7 @@ export class AppDrawShape {
         }
 
         app.insertNewElement(element);
+        app.text.ensureShapeTextBox(element);
 
         if (app.state.isBindingEnabled && isBindingElement(element)) {
           this.bindRecognizedArrow(element);

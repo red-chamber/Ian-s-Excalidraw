@@ -24,6 +24,7 @@ import {
   getVerticalOffset,
   invariant,
   applyDarkModeFilter,
+  isTransparent,
   isSafari,
   STICKY_NOTE_EDGE_SHADOW_OPACITY,
   STICKY_NOTE_EDGE_SHADOW_WIDTH,
@@ -38,6 +39,8 @@ import type { Zoom } from "@excalidraw/common";
 import type { RoughCanvas } from "@excalidraw/sloppy";
 
 import { getCreatePath, getRenderEnvironment } from "./renderEnvironment";
+import { getMathLineOffset } from "./mathText";
+import { drawMathRun } from "./mathTextRender";
 
 import { getElementAbsoluteCoords, getElementBounds } from "./bounds";
 import { getUncroppedImageElement } from "./cropElement";
@@ -48,7 +51,9 @@ import {
   getBoundTextMaxWidth,
 } from "./textElement";
 import { getBoundTextElement, getContainerElement } from "./boundText";
-import { getLineHeightInPx } from "./textMeasurements";
+import { getShapeTextVerticalOffset } from "./shapeTextBox";
+import { getLineHeightInPx, measureTextElementRuns } from "./textMeasurements";
+import { getStyledTextFont } from "./textStyles";
 import {
   isTextElement,
   isLinearElement,
@@ -63,7 +68,7 @@ import {
 import { getContainingFrame } from "./frame";
 import { getCornerRadius } from "./utils";
 
-import { ShapeCache } from "./shape";
+import { ShapeCache, hasIndependentBackground } from "./shape";
 import {
   getStickyNoteFooter,
   getStickyNotePathCommands,
@@ -184,7 +189,13 @@ export const resolveElementRenderState = (
     : 100;
   // Frame and element alpha multiply (50% each produces 25%).
   let opacity =
-    (frameOpacity * clamp(override?.opacity ?? element.opacity, 0, 100)) /
+    (frameOpacity *
+      clamp(
+        override?.opacity ??
+          (hasIndependentBackground(element) ? 100 : element.opacity),
+        0,
+        100,
+      )) /
     10000;
   if (
     elementsPendingErasure.has(element.id) ||
@@ -448,19 +459,21 @@ const drawElementOnCanvas = (
   switch (element.type) {
     case "stickynote": {
       withSavedContext(context, () => {
-        context.fillStyle = `rgba(0, 0, 0, ${STICKY_NOTE_SHADOW_OPACITY})`;
-        fillStickyNoteShape(
-          context,
-          getStickyNotePathCommands(element, { shadow: true }),
-        );
+        if (!isTransparent(element.backgroundColor)) {
+          context.fillStyle = `rgba(0, 0, 0, ${STICKY_NOTE_SHADOW_OPACITY})`;
+          fillStickyNoteShape(
+            context,
+            getStickyNotePathCommands(element, { shadow: true }),
+          );
 
-        const commands = getStickyNotePathCommands(element);
-        context.fillStyle = applyDarkModeFilter(
-          element.backgroundColor,
-          renderConfig.theme === THEME.DARK,
-        );
-        fillStickyNoteShape(context, commands);
-        strokeStickyNoteEdge(context, commands);
+          const commands = getStickyNotePathCommands(element);
+          context.fillStyle = applyDarkModeFilter(
+            element.backgroundColor,
+            renderConfig.theme === THEME.DARK,
+          );
+          fillStickyNoteShape(context, commands);
+          strokeStickyNoteEdge(context, commands);
+        }
 
         // the label is absolute, so this cached canvas only goes stale at a
         // year boundary — and is regenerated on the next zoom, theme or
@@ -657,12 +670,58 @@ const drawElementOnCanvas = (
           context.canvas.setAttribute("dir", rtl ? "rtl" : "ltr");
         }
         withSavedContext(context, () => {
+          if (element.shapeTextBox) {
+            context.beginPath();
+            context.rect(0, 0, element.width, element.height);
+            context.clip();
+          }
           context.font = getFontString(element);
           context.textRendering = TEXT_RENDERING;
-          context.fillStyle = applyDarkModeFilter(
+          const textColor = applyDarkModeFilter(
             element.strokeColor,
             renderConfig.theme === THEME.DARK,
           );
+          context.fillStyle = textColor;
+          const layout = measureTextElementRuns(
+            element,
+            element.autoResize ? Infinity : element.width,
+            renderConfig.renderEnvironment,
+          );
+          if (layout) {
+            const top = getShapeTextVerticalOffset(element, layout.height);
+            context.textAlign = "left";
+            const font = getFontString(element);
+            for (const line of layout.lines) {
+              const offset = getMathLineOffset(
+                line,
+                element.width,
+                element.textAlign,
+              );
+              for (const run of line.runs) {
+                const x = run.x + offset;
+                if (run.type === "text") {
+                  context.font = getStyledTextFont(font, run.style);
+                  context.fillStyle = run.style?.color
+                    ? applyDarkModeFilter(
+                        run.style.color,
+                        renderConfig.theme === THEME.DARK,
+                      )
+                    : textColor;
+                  context.fillText(run.text, x, top + line.baseline);
+                } else {
+                  drawMathRun(
+                    context,
+                    run,
+                    x,
+                    top + line.baseline,
+                    textColor,
+                    renderConfig.renderEnvironment,
+                  );
+                }
+              }
+            }
+            return;
+          }
           context.textAlign = element.textAlign as CanvasTextAlign;
 
           // Canvas does not support multiline text by default
@@ -686,11 +745,15 @@ const drawElementOnCanvas = (
             lineHeightPx,
           );
 
+          const top = getShapeTextVerticalOffset(
+            element,
+            lineHeightPx * lines.length,
+          );
           for (let index = 0; index < lines.length; index++) {
             context.fillText(
               lines[index],
               horizontalOffset,
-              index * lineHeightPx + verticalOffset,
+              top + index * lineHeightPx + verticalOffset,
             );
           }
         });
@@ -1030,6 +1093,15 @@ export const renderElement = (
     allElementsMap,
   ),
 ) => {
+  if (isTextElement(element) && !element.originalText && element.shapeTextBox) {
+    return;
+  }
+  if (
+    renderConfig.theme === THEME.DARK &&
+    element.customData?.preserveColors === true
+  ) {
+    renderConfig = { ...renderConfig, theme: THEME.LIGHT };
+  }
   // its font is still loading - drawn once it arrives (or its block period
   // runs out), instead of flashing in the fallback font first
   if (
@@ -1058,6 +1130,30 @@ export const renderElement = (
     context.translate(renderState.offset.x, renderState.offset.y);
   }
   try {
+    if (
+      !renderConfig.isExporting &&
+      renderConfig.abbreviateText &&
+      isTextElement(element) &&
+      element.fontSize * appState.zoom.value < 8
+    ) {
+      const [, , , , cx, cy] = getElementAbsoluteCoords(element, elementsMap);
+      const zoom = appState.zoom.value;
+      context.font = `${
+        Math.min(13, (element.width * zoom) / 2) / zoom
+      }px sans-serif`;
+      context.fillStyle = applyDarkModeFilter(
+        element.strokeColor,
+        renderConfig.theme === THEME.DARK,
+      );
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(
+        "...",
+        cx + appState.scrollX + renderState.offset.x,
+        cy + appState.scrollY + renderState.offset.y,
+      );
+      return;
+    }
     drawElement(
       element,
       elementsMap,
@@ -1095,19 +1191,27 @@ const drawElement = (
   switch (element.type) {
     case "magicframe":
     case "frame": {
-      if (appState.frameRendering.enabled && appState.frameRendering.outline) {
+      const fill =
+        element.type === "frame" && !isTransparent(element.backgroundColor);
+      const outline =
+        appState.frameRendering.enabled &&
+        appState.frameRendering.outline &&
+        (!isTransparent(element.strokeColor) || isMagicFrameElement(element));
+      if (fill || outline) {
         withSavedContext(context, () => {
           context.translate(
             element.x + appState.scrollX,
             element.y + appState.scrollY,
           );
-          context.fillStyle = "rgba(0, 0, 200, 0.04)";
-
+          const dark = renderConfig.theme === THEME.DARK;
+          if (fill) {
+            context.fillStyle = applyDarkModeFilter(
+              element.backgroundColor,
+              dark,
+            );
+          }
           context.lineWidth = FRAME_STYLE.strokeWidth / appState.zoom.value;
-          context.strokeStyle = applyDarkModeFilter(
-            FRAME_STYLE.strokeColor,
-            appState.theme === THEME.DARK,
-          );
+          context.strokeStyle = applyDarkModeFilter(element.strokeColor, dark);
 
           // TODO change later to only affect AI frames
           if (isMagicFrameElement(element)) {
@@ -1126,10 +1230,20 @@ const drawElement = (
               element.height,
               FRAME_STYLE.radius / appState.zoom.value,
             );
-            context.stroke();
+            if (fill) {
+              context.fill();
+            }
+            if (outline) {
+              context.stroke();
+            }
             context.closePath();
           } else {
-            context.strokeRect(0, 0, element.width, element.height);
+            if (fill) {
+              context.fillRect(0, 0, element.width, element.height);
+            }
+            if (outline) {
+              context.strokeRect(0, 0, element.width, element.height);
+            }
           }
         });
       }

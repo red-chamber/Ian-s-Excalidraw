@@ -41,6 +41,11 @@ import {
   isEllipseArcLabel,
 } from "./textElement";
 import {
+  getShapeTextLayout,
+  isShapeTextContainer,
+  moveShapeTextBox,
+} from "./shapeTextBox";
+import {
   getBoundTextElement,
   getBoundTextElementId,
   getContainerElement,
@@ -114,10 +119,49 @@ export const transformElements = (
   centerX: number,
   centerY: number,
   renderEnvironment?: RenderEnvironment,
+  allowIndependentTextResize = false,
 ): boolean => {
   const elementsMap = scene.getNonDeletedElementsMap();
   if (selectedElements.length === 1) {
     const [element] = selectedElements;
+    if (isTextElement(element) && element.shapeTextBox) {
+      const container = getContainerElement(element, elementsMap);
+      const original = originalElements.get(element.id);
+      if (
+        transformHandleType &&
+        transformHandleType !== "rotation" &&
+        original?.type === "text" &&
+        original.shapeTextBox &&
+        isShapeTextContainer(container) &&
+        !container.locked
+      ) {
+        const [handleX, handleY] = getResizeOffsetXY(
+          transformHandleType,
+          [original],
+          elementsMap,
+          0,
+          0,
+        );
+        const box = moveShapeTextBox(
+          container,
+          original.shapeTextBox,
+          pointerX + handleX,
+          pointerY + handleY,
+          transformHandleType,
+        );
+        scene.mutateElement(
+          element,
+          getShapeTextLayout(
+            container,
+            element,
+            box,
+            undefined,
+            renderEnvironment,
+          ),
+        );
+      }
+      return true;
+    }
     if (transformHandleType === "rotation") {
       if (!isElbowArrow(element)) {
         rotateSingleElement(
@@ -160,6 +204,7 @@ export const transformElements = (
             shouldMaintainAspectRatio,
             shouldResizeFromCenter,
             renderEnvironment,
+            allowIndependentTextResize,
           },
         );
       }
@@ -212,6 +257,7 @@ export const transformElements = (
           nextHeight,
           originalBoundingBox,
           renderEnvironment,
+          allowIndependentTextResize,
         },
       );
 
@@ -337,8 +383,47 @@ export const resizeSingleTextElement = (
   nextWidth: number,
   nextHeight: number,
   renderEnvironment?: RenderEnvironment,
+  allowIndependentTextResize = false,
 ) => {
   const elementsMap = scene.getNonDeletedElementsMap();
+
+  if (allowIndependentTextResize) {
+    const width = Math.max(1, nextWidth);
+    const height = Math.max(1, nextHeight);
+    const scale = Math.min(
+      width / origElement.width,
+      height / origElement.height,
+      1,
+    );
+    const metrics = measureFontSizeFromWidth(
+      origElement,
+      elementsMap,
+      origElement.width * scale,
+    );
+    if (!metrics) {
+      return;
+    }
+    const { x, y } = getResizedOrigin(
+      pointFrom<GlobalPoint>(origElement.x, origElement.y),
+      origElement.width,
+      origElement.height,
+      width,
+      height,
+      origElement.angle,
+      transformHandleType,
+      false,
+      shouldResizeFromCenter,
+    );
+    scene.mutateElement(element, {
+      x,
+      y,
+      width,
+      height,
+      fontSize: metrics.size,
+      autoResize: false,
+    });
+    return;
+  }
 
   // a corner follows the axis it grows most, as keeping the aspect ratio
   // does (which text always does)
@@ -772,11 +857,13 @@ export const resizeSingleElement = (
     shouldMaintainAspectRatio = false,
     shouldResizeFromCenter = false,
     renderEnvironment,
+    allowIndependentTextResize = false,
   }: {
     shouldMaintainAspectRatio?: boolean;
     shouldResizeFromCenter?: boolean;
     shouldInformMutation?: boolean;
     renderEnvironment?: RenderEnvironment;
+    allowIndependentTextResize?: boolean;
   } = {},
 ) => {
   if (isTextElement(latestElement) && isTextElement(origElement)) {
@@ -789,6 +876,7 @@ export const resizeSingleElement = (
       nextWidth,
       nextHeight,
       renderEnvironment,
+      allowIndependentTextResize && !shouldMaintainAspectRatio,
     );
   }
 
@@ -811,7 +899,11 @@ export const resizeSingleElement = (
           fontFamily: boundTextElement.fontFamily,
         })
       : { width: STICKY_NOTE_MIN_SIZE, height: STICKY_NOTE_MIN_SIZE };
-  } else if (boundTextElement && !shouldMaintainAspectRatio) {
+  } else if (
+    boundTextElement &&
+    !boundTextElement.shapeTextBox &&
+    !shouldMaintainAspectRatio
+  ) {
     minSize = {
       width: getApproxMinLineWidth(
         getFontString(boundTextElement),
@@ -840,7 +932,11 @@ export const resizeSingleElement = (
   }
 
   let boundTextFont: { fontSize?: number } = {};
-  if (boundTextElement && !isResizingStickyNote) {
+  if (
+    boundTextElement &&
+    !boundTextElement.shapeTextBox &&
+    !isResizingStickyNote
+  ) {
     const stateOfBoundTextElementAtResize = originalElementsMap.get(
       boundTextElement.id,
     ) as typeof boundTextElement | undefined;
@@ -1276,6 +1372,7 @@ export const resizeMultipleElements = (
     nextWidth,
     originalBoundingBox,
     renderEnvironment,
+    allowIndependentTextResize = false,
   }: {
     nextWidth?: number;
     nextHeight?: number;
@@ -1286,6 +1383,7 @@ export const resizeMultipleElements = (
     // added to improve performance
     originalBoundingBox?: BoundingBox;
     renderEnvironment?: RenderEnvironment;
+    allowIndependentTextResize?: boolean;
   } = {},
 ) => {
   // in the case of just flipping, there is no need to specify the next width and height
@@ -1431,8 +1529,8 @@ export const resizeMultipleElements = (
       targetElements.some(
         (item) =>
           item.latest.angle !== 0 ||
-          isTextElement(item.latest) ||
-          isInGroup(item.latest),
+          (!allowIndependentTextResize &&
+            (isTextElement(item.latest) || isInGroup(item.latest))),
       );
 
     if (keepAspectRatio) {
@@ -1554,7 +1652,10 @@ export const resizeMultipleElements = (
       }
 
       if (isTextElement(orig)) {
-        const metrics = measureFontSizeFromWidth(orig, elementsMap, width);
+        const textWidth = keepAspectRatio
+          ? width
+          : orig.width * Math.min(scaleX, scaleY, 1);
+        const metrics = measureFontSizeFromWidth(orig, elementsMap, textWidth);
         if (!metrics) {
           return;
         }
@@ -1566,7 +1667,11 @@ export const resizeMultipleElements = (
       ) as ExcalidrawTextElementWithContainer | undefined;
 
       // sticky notes derive their label's size from the layout below
-      if (boundTextElement && !isStickyNoteElement(orig)) {
+      if (
+        boundTextElement &&
+        !boundTextElement.shapeTextBox &&
+        !isStickyNoteElement(orig)
+      ) {
         if (keepAspectRatio) {
           const newFontSize = boundTextElement.fontSize * scale;
           if (newFontSize < MIN_FONT_SIZE) {
@@ -1648,7 +1753,17 @@ export const resizeMultipleElements = (
       }
 
       const boundTextElement = getBoundTextElement(element, elementsMap);
-      if (
+      if (boundTextElement?.shapeTextBox) {
+        handleBindTextResize(
+          element,
+          scene,
+          handleDirection,
+          keepAspectRatio,
+          shouldResizeFromCenter,
+          flipByY,
+          renderEnvironment,
+        );
+      } else if (
         boundTextElement &&
         boundTextFontSize &&
         !isStickyNoteElement(element)

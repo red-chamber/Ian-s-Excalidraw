@@ -110,10 +110,10 @@ const PickerColorList = ({
             onPointerDown={
               dnd ? (event) => dnd.startSourceDrag(event, color) : undefined
             }
-            title={`${label}${
-              color.startsWith("#") ? ` ${color}` : ""
-            } — ${keybinding}`}
-            aria-label={`${label} — ${keybinding}`}
+            title={`${label}${color.startsWith("#") ? ` ${color}` : ""}${
+              showHotKey ? ` — ${keybinding}` : ""
+            }`}
+            aria-label={showHotKey ? `${label} — ${keybinding}` : label}
             style={color ? { "--swatch-color": displayColor } : undefined}
             data-testid={`color-${key}`}
             key={key}

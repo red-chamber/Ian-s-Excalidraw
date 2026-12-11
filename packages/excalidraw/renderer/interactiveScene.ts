@@ -84,6 +84,10 @@ import type {
 
 import { renderSnaps } from "../renderer/renderSnaps";
 import {
+  ELEMENT_SELECTION_SIDEBAR,
+  getElementDisplayIds,
+} from "../elementSelectionMode";
+import {
   renderEllipseArcRemainder,
   renderEllipseArcSweepLabel,
 } from "../renderer/renderEllipseArc";
@@ -472,7 +476,7 @@ const renderBindingHighlightForBindableElement_simple = (
   // Draw midpoint indicators
   if (
     appState.isMidpointSnappingEnabled &&
-    !appState.gridModeEnabled &&
+    !appState.gridSnapEnabled &&
     !angleLocked &&
     !suggestedBinding.inside &&
     (isFrameLikeElement(suggestedBinding.element) ||
@@ -802,7 +806,7 @@ const renderBindingHighlightForBindableElement_complex = (
 
     if (
       appState.isMidpointSnappingEnabled &&
-      !appState.gridModeEnabled &&
+      !appState.gridSnapEnabled &&
       (!app.lastPointerMoveEvent ||
         !shouldRotateWithDiscreteAngle(app.lastPointerMoveEvent))
     ) {
@@ -1901,6 +1905,7 @@ const _renderInteractiveScene = ({
       renderConfig.selectionColor || getThemedColor("#000", appState.theme);
     const lockedSelectionColor = getThemedColor("#ced4da", appState.theme);
     const groupSelectionColor = getThemedColor("#000", appState.theme);
+    const alignGroupToBounds = app.selectionTool.shouldAlignSelectionToBounds();
 
     if (showBoundingBox) {
       // Optimisation for finding quickly relevant element ids
@@ -1967,7 +1972,8 @@ const _renderInteractiveScene = ({
               appState.activeEmbeddable.state === "active",
             padding:
               element.id === appState.croppingElementId ||
-              isImageElement(element)
+              isImageElement(element) ||
+              app.selectionTool.shouldAlignSelectionToBounds(element)
                 ? 0
                 : undefined,
           });
@@ -1990,6 +1996,7 @@ const _renderInteractiveScene = ({
           cx: x1 + (x2 - x1) / 2,
           cy: y1 + (y2 - y1) / 2,
           activeEmbeddable: false,
+          padding: alignGroupToBounds ? 0 : undefined,
         });
       };
 
@@ -2034,12 +2041,16 @@ const _renderInteractiveScene = ({
 
     if (selectedElements.length === 1) {
       context.fillStyle = getThemedColor("#fff", appState.theme);
+      const alignToBounds = app.selectionTool.shouldAlignSelectionToBounds(
+        selectedElements[0],
+      );
       const transformHandles = getTransformHandles(
         selectedElements[0],
         appState.zoom,
         elementsMap,
         "mouse", // when we render we don't know which pointer type so use mouse,
-        getOmitSidesForEditorInterface(editorInterface),
+        getOmitSidesForEditorInterface(editorInterface, alignToBounds),
+        alignToBounds,
       );
       if (
         !appState.viewModeEnabled &&
@@ -2076,8 +2087,9 @@ const _renderInteractiveScene = ({
       !appState.isRotating &&
       !selectedElements.some((el) => el.locked)
     ) {
-      const dashedLinePadding =
-        (DEFAULT_TRANSFORM_HANDLE_SPACING * 2) / appState.zoom.value;
+      const dashedLinePadding = alignGroupToBounds
+        ? 0
+        : (DEFAULT_TRANSFORM_HANDLE_SPACING * 2) / appState.zoom.value;
       context.fillStyle = getThemedColor("#fff", appState.theme);
       const [x1, y1, x2, y2] = getCommonBounds(selectedElements, elementsMap);
       const initialLineDash = context.getLineDash();
@@ -2104,10 +2116,16 @@ const _renderInteractiveScene = ({
         "mouse",
         isFrameSelected
           ? {
-              ...getOmitSidesForEditorInterface(editorInterface),
+              ...getOmitSidesForEditorInterface(
+                editorInterface,
+                alignGroupToBounds,
+              ),
               rotation: true,
             }
-          : getOmitSidesForEditorInterface(editorInterface),
+          : getOmitSidesForEditorInterface(editorInterface, alignGroupToBounds),
+        alignGroupToBounds ? 0 : undefined,
+        alignGroupToBounds ? 0 : undefined,
+        alignGroupToBounds,
       );
       if (selectedElements.some((element) => !element.locked)) {
         renderTransformHandles(
@@ -2155,6 +2173,39 @@ const _renderInteractiveScene = ({
       context.restore();
     }
   });
+
+  if (appState.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR) {
+    const ids = getElementDisplayIds(app.scene.getNonDeletedElements());
+    const padding = 4 / appState.zoom.value;
+    const height = 18 / appState.zoom.value;
+    context.save();
+    context.translate(appState.scrollX, appState.scrollY);
+    context.font = `${11 / appState.zoom.value}px monospace`;
+    context.textBaseline = "middle";
+    for (const element of visibleElements) {
+      const label = ids.get(element.id);
+      if (!label) {
+        continue;
+      }
+      const [left, top, , , cx, cy] = getElementAbsoluteCoords(
+        element,
+        allElementsMap,
+      );
+      const width = context.measureText(label).width + padding * 2;
+      const x = isTextElement(element) ? cx - width / 2 : left;
+      const y = isTextElement(element) ? cy - height / 2 : top;
+      const selected = appState.selectedElementIds[element.id];
+      context.fillStyle = selected
+        ? "#4263eb"
+        : getThemedColor("#f1f3f5", appState.theme);
+      context.fillRect(x, y, width, height);
+      context.fillStyle = selected
+        ? "#fff"
+        : getThemedColor("#212529", appState.theme);
+      context.fillText(label, x + padding, y + height / 2);
+    }
+    context.restore();
+  }
 
   renderSnaps(context, appState);
 

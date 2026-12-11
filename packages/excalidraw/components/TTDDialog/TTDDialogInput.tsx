@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { EVENT, KEYS } from "@excalidraw/common";
 
 import Spinner from "../Spinner";
+import { useAppProps } from "../App.context";
 
 import { useUIAppState } from "../../context/ui-appState";
 
@@ -33,8 +34,10 @@ export const TTDDialogInput = ({
 }: TTDDialogInputProps) => {
   const ref = useRef<HTMLTextAreaElement>(null);
 
+  const { essentialShortcutsOnly } = useAppProps().UIOptions;
+  const submitShortcut = essentialShortcutsOnly ? undefined : onKeyboardSubmit;
   const callbackRef = useRef(onKeyboardSubmit);
-  callbackRef.current = onKeyboardSubmit;
+  callbackRef.current = submitShortcut;
 
   const [editorState, setEditorState] = useState<EditorState>({
     type: "loading",
@@ -104,7 +107,8 @@ export const TTDDialogInput = ({
       <CodeMirrorEditor
         value={input}
         onChange={onChange}
-        onKeyboardSubmit={onKeyboardSubmit}
+        onKeyboardSubmit={submitShortcut}
+        essentialShortcutsOnly={essentialShortcutsOnly}
         placeholder={placeholder}
         theme={theme}
         errorLine={errorLine}

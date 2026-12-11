@@ -9,10 +9,15 @@ import {
 } from "@excalidraw/common";
 
 import { getRenderEnvironment } from "./renderEnvironment";
+import { isMathTextReady, layoutMathText } from "./mathText";
+import { getStyledTextFont } from "./textStyles";
+
+import type { MathTextLayout } from "./mathText";
 
 import type { RenderEnvironment } from "./renderEnvironment";
 
 import type { FontString, ExcalidrawTextElement } from "./types";
+import type { TextStyleRange } from "./textStyles";
 
 export const measureText = (
   text: string,
@@ -20,6 +25,16 @@ export const measureText = (
   lineHeight: ExcalidrawTextElement["lineHeight"],
   env?: RenderEnvironment,
 ) => {
+  const math = measureMathText(
+    text,
+    font,
+    parseFloat(font) * lineHeight,
+    Infinity,
+    env,
+  );
+  if (math) {
+    return { width: math.width, height: math.height };
+  }
   const _text = text
     .split("\n")
     // replace empty lines with single space because leading/trailing empty
@@ -31,6 +46,71 @@ export const measureText = (
   const width = getTextWidth(_text, font, env);
   return { width, height };
 };
+
+const mathLayouts = new WeakMap<
+  RenderEnvironment,
+  Map<string, MathTextLayout | null>
+>();
+
+export const measureMathText = (
+  text: string,
+  font: FontString,
+  lineHeightPx: number,
+  maxWidth: number,
+  env?: RenderEnvironment,
+  styles?: readonly TextStyleRange[],
+) => {
+  const mathReady = isMathTextReady();
+  if (!styles?.length && (!mathReady || !text.includes("$"))) {
+    return null;
+  }
+  const environment = getRenderEnvironment(env);
+  let cache = mathLayouts.get(environment);
+  if (!cache) {
+    cache = new Map();
+    mathLayouts.set(environment, cache);
+  }
+  const key = JSON.stringify([
+    font,
+    lineHeightPx,
+    maxWidth,
+    mathReady,
+    text,
+    styles,
+  ]);
+  if (cache.has(key)) {
+    return cache.get(key)!;
+  }
+  const layout = layoutMathText(
+    normalizeEOL(text),
+    parseFloat(font),
+    lineHeightPx,
+    Math.max(1, maxWidth),
+    (line, style) =>
+      getLineWidth(line, getStyledTextFont(font, style), environment),
+    styles,
+  );
+  if (cache.size >= 256) {
+    cache.delete(cache.keys().next().value!);
+  }
+  cache.set(key, layout);
+  return layout;
+};
+
+export const measureTextElementRuns = (
+  element: ExcalidrawTextElement,
+  maxWidth: number,
+  env?: RenderEnvironment,
+  text = element.originalText,
+) =>
+  measureMathText(
+    text,
+    getFontString(element),
+    getLineHeightInPx(element.fontSize, element.lineHeight),
+    maxWidth,
+    env,
+    element.textStyles,
+  );
 
 const DUMMY_TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toLocaleUpperCase();
 

@@ -40,7 +40,21 @@ export const actionCopy = register<ClipboardEvent | null>({
     });
 
     try {
-      await copyToClipboard(elementsToCopy, app.files, event);
+      if (
+        app.props.UIOptions.shapeTextOnly &&
+        elementsToCopy.length === 1 &&
+        isTextElement(elementsToCopy[0]) &&
+        elementsToCopy[0].shapeTextBox
+      ) {
+        const text = elementsToCopy[0].originalText;
+        if (event?.clipboardData) {
+          event.clipboardData.setData("text/plain", text);
+        } else {
+          await copyTextToSystemClipboard(text);
+        }
+      } else {
+        await copyToClipboard(elementsToCopy, app.files, event);
+      }
     } catch (error: any) {
       return {
         captureUpdate: CaptureUpdateAction.EVENTUALLY,

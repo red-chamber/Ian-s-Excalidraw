@@ -282,9 +282,11 @@ export const getSelectionStateForElements = (
   allElements: readonly NonDeletedExcalidrawElement[],
   appState: AppState,
   deep = false,
+  includeBoundText = false,
+  includeFrameChildren = false,
 ) => {
   const elements = targetElements.filter(
-    (element) => !isBoundToContainer(element),
+    (element) => includeBoundText || !isBoundToContainer(element),
   );
 
   let editingGroupId = appState.editingGroupId;
@@ -308,7 +310,11 @@ export const getSelectionStateForElements = (
   }
   const selectedElementIds: Record<ExcalidrawElement["id"], true> = {};
   for (const element of elements) {
-    if (!element.frameId || !selectedFrameIds.has(element.frameId)) {
+    if (
+      includeFrameChildren ||
+      !element.frameId ||
+      !selectedFrameIds.has(element.frameId)
+    ) {
       selectedElementIds[element.id] = true;
     }
   }
@@ -518,6 +524,8 @@ type SelectOptions = AddOptions & {
    * innermost group (if they share it) — as Ctrl+click does
    */
   deep?: boolean;
+  includeBoundText?: boolean;
+  includeFrameChildren?: boolean;
 };
 
 /**
@@ -561,6 +569,8 @@ export class AppSelection {
           this.app.scene.getNonDeletedElements(),
           prevState,
           opts.deep,
+          opts.includeBoundText,
+          opts.includeFrameChildren,
         ),
       ),
     );
@@ -722,8 +732,9 @@ export class AppSelection {
       DEFAULT_COLLISION_THRESHOLD / this.app.state.zoom.value,
       1,
     );
-    const boundsPadding =
-      (DEFAULT_TRANSFORM_HANDLE_SPACING * 2) / this.app.state.zoom.value;
+    const boundsPadding = this.app.selectionTool.shouldAlignSelectionToBounds()
+      ? 0
+      : (DEFAULT_TRANSFORM_HANDLE_SPACING * 2) / this.app.state.zoom.value;
     const [x1, y1, x2, y2] = getCommonBounds(selectedElements);
     return (
       point.x > x1 - boundsPadding - threshold &&

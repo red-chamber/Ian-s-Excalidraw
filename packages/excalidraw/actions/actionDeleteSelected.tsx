@@ -218,6 +218,22 @@ export const actionDeleteSelected = register<{
   icon: TrashIcon,
   trackEvent: { category: "element", action: "delete" },
   perform: (elements, appState, formData, app) => {
+    const selected = app.scene.getSelectedElements(appState);
+    if (
+      selected.length === 1 &&
+      selected[0].type === "text" &&
+      selected[0].shapeTextBox
+    ) {
+      const [label] = selected;
+      return {
+        elements: elements.map((element) =>
+          element === label
+            ? newElementWith(label, { text: "", originalText: "" })
+            : element,
+        ),
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      };
+    }
     if (appState.selectedLinearElement?.isEditing) {
       const { elementId, selectedPointsIndices } =
         appState.selectedLinearElement;

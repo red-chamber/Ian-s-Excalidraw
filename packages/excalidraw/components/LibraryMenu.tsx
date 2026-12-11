@@ -36,12 +36,11 @@ import { getSelectedElements } from "../scene";
 
 import {
   useApp,
-  useAppProps,
   useExcalidrawElements,
   useExcalidrawSetAppState,
 } from "./App.context";
-import { LibraryMenuControlButtons } from "./LibraryMenuControlButtons";
 import LibraryMenuItems from "./LibraryMenuItems";
+import { ColorLibraryPanel } from "./ColorLibrary";
 import Spinner from "./Spinner";
 
 import "./LibraryMenu.scss";
@@ -49,7 +48,6 @@ import "./LibraryMenu.scss";
 import type {
   LibraryItems,
   LibraryItem,
-  ExcalidrawProps,
   UIAppState,
   AppClassProperties,
 } from "../types";
@@ -65,10 +63,7 @@ const LibraryMenuContent = memo(
     pendingElements,
     onAddToLibrary,
     setAppState,
-    libraryReturnUrl,
     library,
-    id,
-    theme,
     selectedItems,
     onSelectItems,
   }: {
@@ -76,10 +71,7 @@ const LibraryMenuContent = memo(
     onInsertLibraryItems: (libraryItems: LibraryItems) => void;
     onAddToLibrary: () => void;
     setAppState: React.Component<any, UIAppState>["setState"];
-    libraryReturnUrl: ExcalidrawProps["libraryReturnUrl"];
     library: Library;
-    id: string;
-    theme: UIAppState["theme"];
     selectedItems: LibraryItem["id"][];
     onSelectItems: (id: LibraryItem["id"][]) => void;
   }) => {
@@ -139,9 +131,6 @@ const LibraryMenuContent = memo(
       );
     }
 
-    const showBtn =
-      libraryItemsData.libraryItems.length > 0 || pendingElements.length > 0;
-
     return (
       <LibraryMenuWrapper>
         <LibraryMenuItems
@@ -150,21 +139,9 @@ const LibraryMenuContent = memo(
           onAddToLibrary={_onAddToLibrary}
           onInsertLibraryItems={onInsertLibraryItems}
           pendingElements={pendingElements}
-          id={id}
-          libraryReturnUrl={libraryReturnUrl}
-          theme={theme}
           onSelectItems={onSelectItems}
           selectedItems={selectedItems}
         />
-        {showBtn && (
-          <LibraryMenuControlButtons
-            className="library-menu-control-buttons--at-bottom"
-            style={{ padding: "16px 12px 0 12px" }}
-            id={id}
-            libraryReturnUrl={libraryReturnUrl}
-            theme={theme}
-          />
-        )}
       </LibraryMenuWrapper>
     );
   },
@@ -262,7 +239,6 @@ const usePendingElementsMemo = (
 export const LibraryMenu = memo(() => {
   const app = useApp();
   const { onInsertElements } = app;
-  const appProps = useAppProps();
   const appState = useUIAppState();
   const setAppState = useExcalidrawSetAppState();
   const [selectedItems, setSelectedItems] = useState<LibraryItem["id"][]>([]);
@@ -331,17 +307,17 @@ export const LibraryMenu = memo(() => {
   }, [setAppState]);
 
   return (
-    <LibraryMenuContent
-      pendingElements={pendingElements}
-      onInsertLibraryItems={onInsertLibraryItems}
-      onAddToLibrary={deselectItems}
-      setAppState={setAppState}
-      libraryReturnUrl={appProps.libraryReturnUrl}
-      library={memoizedLibrary}
-      id={app.id}
-      theme={appState.theme}
-      selectedItems={selectedItems}
-      onSelectItems={setSelectedItems}
-    />
+    <>
+      <ColorLibraryPanel />
+      <LibraryMenuContent
+        pendingElements={pendingElements}
+        onInsertLibraryItems={onInsertLibraryItems}
+        onAddToLibrary={deselectItems}
+        setAppState={setAppState}
+        library={memoizedLibrary}
+        selectedItems={selectedItems}
+        onSelectItems={setSelectedItems}
+      />
+    </>
   );
 });

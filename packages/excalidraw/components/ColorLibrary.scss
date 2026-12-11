@@ -1,0 +1,104 @@
+.excalidraw {
+  .color-library {
+    display: grid;
+    gap: 0.65rem;
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--default-border-color);
+
+    h3 {
+      margin: 0;
+      font-size: 0.9rem;
+    }
+
+    button:not(.library-color-swatch) {
+      justify-self: start;
+      padding: 0.3rem 0.5rem;
+      color: var(--text-primary-color);
+      background: var(--button-gray-1);
+      border: 1px solid var(--default-border-color);
+      border-radius: 0.35rem;
+      cursor: pointer;
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+    }
+  }
+
+  .color-library__swatches,
+  .color-library__add,
+  .color-library__actions,
+  .library-color-picker {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .color-library__swatches,
+  .color-library__actions,
+  .library-color-picker {
+    flex-wrap: wrap;
+  }
+
+  .color-library__undo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .color-library__deleted-swatch {
+    inline-size: 0.8rem;
+    block-size: 0.8rem;
+    border: 1px solid var(--default-border-color);
+    border-radius: 0.2rem;
+  }
+
+  .library-color-picker {
+    max-block-size: 7rem;
+    overflow: auto;
+    padding: 4px;
+  }
+
+  .color-library__add {
+    input:not([type="color"]) {
+      flex: 1;
+      min-width: 0;
+      padding: 0.3rem;
+      color: var(--text-primary-color);
+      background: var(--island-bg-color);
+      border: 1px solid var(--default-border-color);
+      border-radius: 0.35rem;
+    }
+
+    input[type="color"] {
+      width: 2rem;
+    }
+  }
+
+  .library-color-swatch {
+    display: inline-block;
+    flex: none;
+    width: 1.4rem;
+    height: 1.4rem;
+    border: 1px solid var(--default-border-color);
+    border-radius: 0.25rem;
+    padding: 0;
+    cursor: pointer;
+
+    &[data-transparent] {
+      background-image: repeating-conic-gradient(#aeb4bd 0% 25%, #fff 0% 50%);
+      background-size: 8px 8px;
+    }
+
+    &[aria-pressed="true"] {
+      outline: 2px solid var(--color-primary);
+      outline-offset: 2px;
+    }
+
+    &:focus-visible {
+      box-shadow: 0 0 0 2px var(--island-bg-color) inset;
+      outline: 2px solid var(--color-primary);
+    }
+  }
+}

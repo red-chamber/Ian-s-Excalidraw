@@ -122,6 +122,8 @@ export const getDefaultAppState = (
       type: "selection",
       initialized: false,
     },
+    toolbarHiddenTools: [],
+    toolbarPinnedTools: [],
     penMode: false,
     penDetected: false,
     errorMessage: null,
@@ -133,6 +135,7 @@ export const getDefaultAppState = (
     gridSize: DEFAULT_GRID_SIZE,
     gridStep: DEFAULT_GRID_STEP,
     gridModeEnabled: false,
+    gridSnapEnabled: true,
     isBindingEnabled: true,
     bindingPreference: "enabled",
     isMidpointSnappingEnabled: true,
@@ -176,6 +179,7 @@ export const getDefaultAppState = (
     elementsToHighlight: null,
     toast: null,
     viewBackgroundColor: COLOR_PALETTE.white,
+    fixedViewBackgroundColor: undefined,
     zenModeEnabled: false,
     zoom: {
       value: 1 as NormalizedZoomValue,
@@ -196,6 +200,7 @@ export const getDefaultAppState = (
     activeLockedId: null,
     bindMode: "orbit",
     boxSelectionMode: "contain",
+    colorLibrary: null,
     colorTopPicks: {
       elementStroke: null,
       elementBackground: null,
@@ -271,6 +276,8 @@ const APP_STATE_STORAGE_CONF = (<
   editingGroupId: { browser: true, export: false, server: false },
   activeTool: { browser: true, export: false, server: false },
   preferredSelectionTool: { browser: true, export: false, server: false },
+  toolbarHiddenTools: { browser: true, export: false, server: false },
+  toolbarPinnedTools: { browser: true, export: false, server: false },
   penMode: { browser: true, export: false, server: false },
   penDetected: { browser: true, export: false, server: false },
   errorMessage: { browser: false, export: false, server: false },
@@ -282,6 +289,7 @@ const APP_STATE_STORAGE_CONF = (<
   gridSize: { browser: true, export: true, server: true },
   gridStep: { browser: true, export: true, server: true },
   gridModeEnabled: { browser: true, export: true, server: true },
+  gridSnapEnabled: { browser: true, export: true, server: true },
   height: { browser: false, export: false, server: false },
   isBindingEnabled: { browser: true, export: false, server: false },
   boxSelectionMode: { browser: true, export: false, server: false },
@@ -334,6 +342,7 @@ const APP_STATE_STORAGE_CONF = (<
   elementsToHighlight: { browser: false, export: false, server: false },
   toast: { browser: false, export: false, server: false },
   viewBackgroundColor: { browser: true, export: true, server: true },
+  fixedViewBackgroundColor: { browser: true, export: true, server: true },
   width: { browser: false, export: false, server: false },
   zenModeEnabled: { browser: true, export: false, server: false },
   zoom: { browser: true, export: false, server: false },
@@ -349,6 +358,7 @@ const APP_STATE_STORAGE_CONF = (<
   lockedMultiSelections: { browser: true, export: true, server: true },
   activeLockedId: { browser: false, export: false, server: false },
   bindMode: { browser: true, export: false, server: false },
+  colorLibrary: { browser: true, export: false, server: false },
   colorTopPicks: { browser: true, export: false, server: false },
   fontTopPicks: { browser: true, export: false, server: false },
 });
@@ -408,19 +418,23 @@ export const isHandToolActive = ({
  *
  * `auto` is meant to detect the device from the wheel events themselves
  * (line vs. pixel delta modes, whole vs. fractional deltas, one vs. two axes
- * moving, event cadence and momentum tails). That is not implemented yet, so
- * it resolves to `trackpad` — the mapping the editor has always had, and the
- * default to keep until detection exists.
+ * moving, event cadence and momentum tails). For now it resolves to the
+ * host's default, which is `trackpad` unless overridden.
  */
 export const resolveInputDevice = (
   inputDevice: InputDevice,
+  defaultInputDevice: Exclude<InputDevice, "auto"> = "trackpad",
 ): Exclude<InputDevice, "auto"> =>
-  inputDevice === "auto" ? "trackpad" : inputDevice;
+  inputDevice === "auto" ? defaultInputDevice : inputDevice;
 
 export const DEFAULT_UI_OPTIONS: AppProps["UIOptions"] = {
   canvasActions: {
     changeViewBackgroundColor: true,
     clearCanvas: true,
+    copy: true,
+    cut: true,
+    duplicateSelection: true,
+    paste: true,
     export: { saveFileToDisk: true },
     loadScene: true,
     saveToActiveFile: true,

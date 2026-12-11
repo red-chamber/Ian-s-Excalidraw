@@ -55,14 +55,18 @@ describe("secondary-button pan", () => {
       expect(getViewport()).toEqual(start);
       expect(canvas().style.cursor).not.toBe(CURSOR_TYPE.GRABBING);
 
-      // past it the pan engages, and moves from here on
+      // Once the drag clears the threshold, the view follows the pointer
+      // from where the button was pressed.
       fireEvent.pointerMove(canvas(), at(106, 100));
-      expect(getViewport()).toEqual(start);
+      expect(getViewport()).toEqual({
+        ...start,
+        scrollX: start.scrollX + 6 / start.zoom,
+      });
       expect(canvas().style.cursor).toBe(CURSOR_TYPE.GRABBING);
       fireEvent.pointerMove(canvas(), at(108, 103));
       expect(getViewport()).toEqual({
         ...start,
-        scrollX: start.scrollX + 2 / start.zoom,
+        scrollX: start.scrollX + 8 / start.zoom,
         scrollY: start.scrollY + 3 / start.zoom,
       });
 
@@ -78,6 +82,29 @@ describe("secondary-button pan", () => {
       expect(h.state.contextMenu).not.toBe(null);
     },
   );
+
+  it("catches the final drag distance when the release crosses the threshold", () => {
+    fireEvent.pointerDown(canvas(), at(100, 100));
+    const start = getViewport();
+    fireEvent.pointerMove(canvas(), at(102, 100));
+    fireEvent.pointerUp(window, { ...at(110, 108), buttons: 0 });
+
+    expect(getViewport()).toEqual({
+      ...start,
+      scrollX: start.scrollX + 10 / start.zoom,
+      scrollY: start.scrollY + 8 / start.zoom,
+    });
+    fireEvent.contextMenu(canvas(), at(110, 108));
+    expect(h.state.contextMenu).toBe(null);
+  });
+
+  it("ends a canceled right-button press without opening its menu", () => {
+    fireEvent.pointerDown(canvas(), at(100, 100));
+    fireEvent.contextMenu(canvas(), at(100, 100));
+    fireEvent.pointerCancel(window, { ...at(102, 100), buttons: 0 });
+    expect(h.app.pan.isActive()).toBe(false);
+    expect(h.state.contextMenu).toBe(null);
+  });
 
   it("lets the platform's contextmenu after mouseup open the menu, as always", () => {
     fireEvent.pointerDown(canvas(), at(100, 100));

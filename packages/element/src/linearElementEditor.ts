@@ -153,10 +153,15 @@ export type LinearElementEditorHost = {
     | "selectedLinearElement"
     | "suggestedBinding"
     | "zoom"
-  >;
+  > & { objectsSnapModeEnabled?: boolean };
   scene: Scene;
   renderEnvironment: RenderEnvironment;
   getEffectiveGridSize(): NullableGridSize;
+  snapLinePoint?(
+    point: GlobalPoint,
+    event: PointerEvent | KeyboardEvent,
+    lineId: string,
+  ): GlobalPoint | null;
   arrowText: {
     isBoundTextGrabbable(
       element: NonDeletedExcalidrawElement,
@@ -391,12 +396,15 @@ export class LinearElementEditor {
       deltaX = target[0] - point[0];
       deltaY = target[1] - point[1];
     } else {
-      const newDraggingPointPosition = LinearElementEditor.createPointAt(
+      const newDraggingPointPosition = LinearElementEditor.createDraggingPoint(
         element,
         elementsMap,
-        scenePointerX - linearElementEditor.pointerOffset.x,
-        scenePointerY - linearElementEditor.pointerOffset.y,
-        event[KEYS.CTRL_OR_CMD] ? null : app.getEffectiveGridSize(),
+        pointFrom(
+          scenePointerX - linearElementEditor.pointerOffset.x,
+          scenePointerY - linearElementEditor.pointerOffset.y,
+        ),
+        app,
+        event,
       );
       deltaX = newDraggingPointPosition[0] - point[0];
       deltaY = newDraggingPointPosition[1] - point[1];
@@ -434,6 +442,7 @@ export class LinearElementEditor {
           app.state.isMidpointSnappingEnabled &&
           !angleLocked &&
           !app.state.gridModeEnabled,
+        snapToEdge: app.state.objectsSnapModeEnabled,
         ...inside,
       },
     );
@@ -597,12 +606,15 @@ export class LinearElementEditor {
       deltaX = target[0] - draggingPoint[0];
       deltaY = target[1] - draggingPoint[1];
     } else {
-      const newDraggingPointPosition = LinearElementEditor.createPointAt(
+      const newDraggingPointPosition = LinearElementEditor.createDraggingPoint(
         element,
         elementsMap,
-        scenePointerX - linearElementEditor.pointerOffset.x,
-        scenePointerY - linearElementEditor.pointerOffset.y,
-        event[KEYS.CTRL_OR_CMD] ? null : app.getEffectiveGridSize(),
+        pointFrom(
+          scenePointerX - linearElementEditor.pointerOffset.x,
+          scenePointerY - linearElementEditor.pointerOffset.y,
+        ),
+        app,
+        event,
       );
       deltaX = newDraggingPointPosition[0] - draggingPoint[0];
       deltaY = newDraggingPointPosition[1] - draggingPoint[1];
@@ -641,6 +653,7 @@ export class LinearElementEditor {
           app.state.isMidpointSnappingEnabled &&
           !angleLocked &&
           !app.state.gridModeEnabled,
+        snapToEdge: app.state.objectsSnapModeEnabled,
         ...inside,
       },
     );
@@ -1372,14 +1385,15 @@ export class LinearElementEditor {
 
       newPoint = pointFrom(width + anchor[0], height + anchor[1]);
     } else {
-      newPoint = LinearElementEditor.createPointAt(
+      newPoint = LinearElementEditor.createDraggingPoint(
         element,
         elementsMap,
-        scenePointerX - appState.selectedLinearElement.pointerOffset.x,
-        scenePointerY - appState.selectedLinearElement.pointerOffset.y,
-        event[KEYS.CTRL_OR_CMD] || isElbowArrow(element)
-          ? null
-          : app.getEffectiveGridSize(),
+        pointFrom(
+          scenePointerX - appState.selectedLinearElement.pointerOffset.x,
+          scenePointerY - appState.selectedLinearElement.pointerOffset.y,
+        ),
+        app,
+        event.nativeEvent,
       );
     }
 
@@ -1527,6 +1541,28 @@ export class LinearElementEditor {
       }
     }
     return -1;
+  }
+
+  private static createDraggingPoint(
+    element: ExcalidrawLinearElement,
+    elementsMap: ElementsMap,
+    point: GlobalPoint,
+    app: LinearElementEditorHost,
+    event: PointerEvent | KeyboardEvent,
+  ) {
+    const snapped = isLineElement(element)
+      ? app.snapLinePoint?.(point, event, element.id)
+      : null;
+    const [x, y] = snapped ?? point;
+    return LinearElementEditor.createPointAt(
+      element,
+      elementsMap,
+      x,
+      y,
+      snapped || event[KEYS.CTRL_OR_CMD] || isElbowArrow(element)
+        ? null
+        : app.getEffectiveGridSize(),
+    );
   }
 
   static createPointAt(
@@ -1733,6 +1769,7 @@ export class LinearElementEditor {
       moveMidPointsWithElement?: boolean;
       startInside?: boolean;
       endInside?: boolean;
+      snapToEdge?: boolean;
     },
   ) {
     const { points } = element;
@@ -1806,6 +1843,7 @@ export class LinearElementEditor {
         isMidpointSnappingEnabled: options?.isMidpointSnappingEnabled,
         startInside: options?.startInside,
         endInside: options?.endInside,
+        snapToEdge: options?.snapToEdge,
       },
     );
   }
@@ -1924,6 +1962,7 @@ export class LinearElementEditor {
       isMidpointSnappingEnabled?: boolean;
       startInside?: boolean;
       endInside?: boolean;
+      snapToEdge?: boolean;
     },
   ) {
     if (isElbowArrow(element)) {
@@ -1948,6 +1987,7 @@ export class LinearElementEditor {
         isMidpointSnappingEnabled: options?.isMidpointSnappingEnabled,
         startInside: options?.startInside,
         endInside: options?.endInside,
+        snapToEdge: options?.snapToEdge,
       });
     } else {
       // TODO do we need to get precise coords here just to calc centers?
@@ -2653,6 +2693,8 @@ const pointDraggingUpdates = (
     updates.startBinding = {
       elementId: start.element.id,
       mode: start.mode,
+      ...(start.mode === "orbit" &&
+        app.state.objectsSnapModeEnabled && { snapToEdge: true }),
       ...calculateFixedPointForNonElbowArrowBinding(
         element,
         start.element,
@@ -2693,6 +2735,8 @@ const pointDraggingUpdates = (
     updates.endBinding = {
       elementId: end.element.id,
       mode: end.mode,
+      ...(end.mode === "orbit" &&
+        app.state.objectsSnapModeEnabled && { snapToEdge: true }),
       ...calculateFixedPointForNonElbowArrowBinding(
         element,
         end.element,

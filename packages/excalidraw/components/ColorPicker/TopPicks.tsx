@@ -12,8 +12,6 @@ import {
 
 import type { Theme } from "@excalidraw/element/types";
 
-import { t } from "../../i18n";
-import { TopPicksContextMenu } from "../TopPicksDnD/TopPicksContextMenu";
 import {
   getTopPickReorderOffset,
   TopPicksDnDOutline,
@@ -29,11 +27,6 @@ interface TopPicksProps {
   type: ColorPickerType;
   activeColor: string | null;
   topPicks?: readonly string[];
-  /** present when the strip is user-customizable — enables the right-click
-   * context menu resetting the strip to its default picks */
-  onReset?: () => void;
-  /** whether custom picks are currently applied (enables the reset item) */
-  isCustomized?: boolean;
 }
 
 export const TopPicks = ({
@@ -42,8 +35,6 @@ export const TopPicks = ({
   type,
   activeColor,
   topPicks,
-  onReset,
-  isCustomized,
 }: TopPicksProps) => {
   const dnd = useColorPickerDnD();
   const dragState = dnd?.dragState ?? null;
@@ -72,61 +63,55 @@ export const TopPicks = ({
   }
 
   return (
-    <TopPicksContextMenu
-      onReset={onReset}
-      isCustomized={!!isCustomized}
-      resetLabel={t("colorPicker.resetTopPicks")}
+    <div
+      className={clsx("color-picker__top-picks top-picks-dnd", {
+        "is-dnd-active": !!dragState,
+      })}
+      ref={dnd?.setStripEl}
     >
-      <div
-        className={clsx("color-picker__top-picks top-picks-dnd", {
-          "is-dnd-active": !!dragState,
-        })}
-        ref={dnd?.setStripEl}
-      >
-        {dragState && <TopPicksDnDOutline />}
-        {colors.map((color: string, index: number) => {
-          const reorderOffset = getTopPickReorderOffset(dragState, index);
-          const displayColor = applyDarkModeFilter(color, theme === THEME.DARK);
-          return (
-            <button
-              className={clsx("color-picker__button top-picks-dnd__pick", {
-                active: color === activeColor,
-                "is-transparent": color === "transparent" || !color,
-                "has-outline": !isColorDark(
-                  color,
-                  COLOR_OUTLINE_CONTRAST_THRESHOLD,
-                ),
-                "is-dnd-source":
-                  dragState?.origin.kind === "pick" &&
-                  dragState.origin.index === index,
-                "is-dnd-target":
-                  dragState?.origin.kind === "source" &&
-                  dragState.overIndex === index,
-                "is-dnd-duplicate": dragState?.duplicateIndex === index,
-              })}
-              style={{
-                "--swatch-color": displayColor,
-                transform: reorderOffset
-                  ? `translateX(${reorderOffset}px)`
-                  : undefined,
-              }}
-              key={color}
-              type="button"
-              title={color}
-              onClick={() => onChange(color)}
-              onPointerDown={
-                dnd
-                  ? (event) => dnd.startPickDrag(event, index, color)
-                  : undefined
-              }
-              data-testid={`color-top-pick-${color}`}
-              data-top-pick-index={index}
-            >
-              <div className="color-picker__button-outline" />
-            </button>
-          );
-        })}
-      </div>
-    </TopPicksContextMenu>
+      {dragState && <TopPicksDnDOutline />}
+      {colors.map((color: string, index: number) => {
+        const reorderOffset = getTopPickReorderOffset(dragState, index);
+        const displayColor = applyDarkModeFilter(color, theme === THEME.DARK);
+        return (
+          <button
+            className={clsx("color-picker__button top-picks-dnd__pick", {
+              active: color === activeColor,
+              "is-transparent": color === "transparent" || !color,
+              "has-outline": !isColorDark(
+                color,
+                COLOR_OUTLINE_CONTRAST_THRESHOLD,
+              ),
+              "is-dnd-source":
+                dragState?.origin.kind === "pick" &&
+                dragState.origin.index === index,
+              "is-dnd-target":
+                dragState?.origin.kind === "source" &&
+                dragState.overIndex === index,
+              "is-dnd-duplicate": dragState?.duplicateIndex === index,
+            })}
+            style={{
+              "--swatch-color": displayColor,
+              transform: reorderOffset
+                ? `translateX(${reorderOffset}px)`
+                : undefined,
+            }}
+            key={color}
+            type="button"
+            title={color}
+            onClick={() => onChange(color)}
+            onPointerDown={
+              dnd
+                ? (event) => dnd.startPickDrag(event, index, color)
+                : undefined
+            }
+            data-testid={`color-top-pick-${color}`}
+            data-top-pick-index={index}
+          >
+            <div className="color-picker__button-outline" />
+          </button>
+        );
+      })}
+    </div>
   );
 };

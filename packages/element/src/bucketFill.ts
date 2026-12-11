@@ -34,7 +34,11 @@ import {
 import { intersectElementWithLineSegment, isPointInElement } from "./collision";
 import { hasBackground } from "./comparisons";
 import { distanceToElement } from "./distance";
-import { getFreedrawStrokeCenterPoints } from "./shape";
+import {
+  getFreedrawStrokeCenterPoints,
+  supportsIndependentBackground,
+} from "./shape";
+import { newElementWith } from "./mutateElement";
 import {
   isFreeDrawElement,
   isLinearElement,
@@ -551,7 +555,9 @@ export const rendersOpaqueFill = (element: ExcalidrawElement): boolean => {
   if (
     !hasBackground(element.type) ||
     element.fillStyle !== "solid" ||
-    element.opacity < 100 ||
+    (supportsIndependentBackground(element)
+      ? element.backgroundOpacity ?? element.opacity
+      : element.opacity) < 100 ||
     !isOpaqueColor(element.backgroundColor)
   ) {
     return false;
@@ -583,7 +589,11 @@ const FILL_BOUNDARY_TYPES = new Set<ExcalidrawElement["type"]>([
 
 /** fully invisible elements never participate in a fill */
 const isInvisible = (element: ExcalidrawElement): boolean =>
-  element.opacity <= 0;
+  element.opacity <= 0 &&
+  !(
+    supportsIndependentBackground(element) &&
+    (element.backgroundOpacity ?? 0) > 0
+  );
 
 /**
  * Whether the element renders any pixels at all: a visible stroke (doubles
@@ -593,8 +603,10 @@ const isInvisible = (element: ExcalidrawElement): boolean =>
 const rendersAnyMark = (element: ExcalidrawElement): boolean =>
   !isInvisible(element) &&
   (element.type === "image" ||
-    !isTransparent(element.strokeColor) ||
-    (hasBackground(element.type) && !isTransparent(element.backgroundColor)));
+    (element.opacity > 0 && !isTransparent(element.strokeColor)) ||
+    (hasBackground(element.type) &&
+      (element.backgroundOpacity ?? element.opacity) > 0 &&
+      !isTransparent(element.backgroundColor)));
 
 /**
  * Whether the element renders as pure paint the bucket tool could have
@@ -634,7 +646,7 @@ const isClosedOwnerCandidate = (element: ExcalidrawElement): boolean => {
 // the user gives a fill a visible stroke, that outline genuinely bounds
 // regions on screen and must bound new fills too.
 const isEligibleBoundary = (element: ExcalidrawElement): boolean =>
-  !isInvisible(element) &&
+  element.opacity > 0 &&
   FILL_BOUNDARY_TYPES.has(element.type) &&
   // skip outlines that don't render a visible stroke
   !isTransparent(element.strokeColor);
@@ -1865,6 +1877,20 @@ export const computeBucketFillPolygon = (args: {
   };
 };
 
+const getBucketFillRing = (
+  paint: ExcalidrawLineElement,
+  elementsMap: ElementsMap,
+) => {
+  const center = elementCenterPoint(paint, elementsMap);
+  return paint.points.map((p) =>
+    pointRotateRads(
+      pointFrom<GlobalPoint>(paint.x + p[0], paint.y + p[1]),
+      center,
+      paint.angle,
+    ),
+  );
+};
+
 /**
  * Whether the element the click landed on is a fill the bucket tool should
  * restyle in place (instead of stacking an identical fill on top), given
@@ -1890,14 +1916,7 @@ export const isRestylableFill = (args: {
     return false;
   }
 
-  const center = elementCenterPoint(hitElement, elementsMap);
-  const ring = hitElement.points.map((p) =>
-    pointRotateRads(
-      pointFrom<GlobalPoint>(hitElement.x + p[0], hitElement.y + p[1]),
-      center,
-      hitElement.angle,
-    ),
-  );
+  const ring = getBucketFillRing(hitElement, elementsMap);
   // same region? net areas (keyhole bridges cancel) and bounds must agree
   const fillArea = polygonArea(ring, 0);
   const regionArea = polygonArea(scenePoints, 0);
@@ -1914,3 +1933,101 @@ export const isRestylableFill = (args: {
 
   return sameArea && sameBounds;
 };
+
+const hasSameBucketFillOutline = (
+  paint: readonly GlobalPoint[],
+  region: readonly GlobalPoint[],
+) => {
+  const samePoint = (a: GlobalPoint, b: GlobalPoint) =>
+    pointDistance(a, b) <= 0.05;
+  // The closing point may be explicit or implicit in either polygon.
+  const ringLength = (points: readonly GlobalPoint[]) =>
+    points.length - (samePoint(points[0], points[points.length - 1]) ? 1 : 0);
+
+  const size = ringLength(region);
+  if (ringLength(paint) !== size) {
+    return false;
+  }
+  const start = paint.findIndex((point) => samePoint(point, region[0]));
+  if (start < 0) {
+    return false;
+  }
+  // A previous fill can start at another vertex or have opposite winding.
+  return [1, -1].some((direction) => {
+    for (let i = 1; i < size; i++) {
+      if (!samePoint(paint[(start + size + i * direction) % size], region[i])) {
+        return false;
+      }
+    }
+    return true;
+  });
+};
+
+/**
+ * Fold old full-shape bucket fills into the immediately following outline.
+ * Partial regions and paint with independent data retain their own geometry.
+ */
+export function mergeLegacyShapeFills<T extends ExcalidrawElement>(
+  elements: readonly T[],
+): readonly T[];
+export function mergeLegacyShapeFills(
+  elements: readonly ExcalidrawElement[],
+): readonly ExcalidrawElement[] {
+  let migrated: ExcalidrawElement[] | undefined;
+  for (let i = 1; i < elements.length; i++) {
+    const owner = elements[i];
+    const paint = elements[i - 1];
+    if (
+      owner.isDeleted ||
+      !supportsIndependentBackground(owner) ||
+      !isTransparent(owner.backgroundColor) ||
+      paint.isDeleted ||
+      !isBucketFillCompatible(paint) ||
+      paint.link ||
+      paint.customData ||
+      paint.boundElements?.length ||
+      paint.locked ||
+      paint.frameId !== owner.frameId ||
+      paint.groupIds.length !== owner.groupIds.length ||
+      !paint.groupIds.every((id, index) => id === owner.groupIds[index])
+    ) {
+      continue;
+    }
+    const ownerMap = new Map([[owner.id, owner]]);
+    const center = pointFrom<GlobalPoint>(
+      owner.x + owner.width / 2,
+      owner.y + owner.height / 2,
+    );
+    const [minX, minY, maxX, maxY] = getElementBounds(paint, new Map());
+    if (
+      center[0] < minX ||
+      center[0] > maxX ||
+      center[1] < minY ||
+      center[1] > maxY
+    ) {
+      continue;
+    }
+    const region = computeBucketFillPolygon({
+      point: center,
+      elements: [owner as NonDeletedExcalidrawElement],
+      elementsMap: ownerMap,
+    });
+    if (
+      !region.ok ||
+      !hasSameBucketFillOutline(
+        getBucketFillRing(paint, ownerMap),
+        region.scenePoints,
+      )
+    ) {
+      continue;
+    }
+    migrated ??= [...elements];
+    migrated[i - 1] = newElementWith(paint, { isDeleted: true });
+    migrated[i] = newElementWith(owner, {
+      backgroundColor: paint.backgroundColor,
+      fillStyle: paint.fillStyle,
+      backgroundOpacity: paint.opacity,
+    });
+  }
+  return migrated ?? elements;
+}

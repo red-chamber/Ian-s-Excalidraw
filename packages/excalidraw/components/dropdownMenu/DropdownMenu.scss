@@ -9,6 +9,10 @@
       margin-bottom: 0.5rem;
     }
 
+    &.excalidraw-main-menu-preferences-submenu {
+      min-width: min(15rem, calc(100vw - 1rem));
+    }
+
     &__submenu-trigger {
       &[aria-expanded="true"] {
         .dropdown-menu-item {

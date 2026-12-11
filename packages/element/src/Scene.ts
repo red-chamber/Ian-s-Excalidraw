@@ -26,9 +26,18 @@ import {
 
 import { getSelectedElements } from "./selection";
 
-import { mutateElement, type ElementUpdate } from "./mutateElement";
+import {
+  mutateElement,
+  newElementWith,
+  type ElementUpdate,
+} from "./mutateElement";
+import { hasTextInk } from "./comparisons";
 
 import { isNonDeletedElement } from "./sceneElements";
+import { applySceneTextFont } from "./sceneTextFont";
+
+import type { FontFamily } from "@excalidraw/common";
+import type { RenderEnvironment } from "./renderEnvironment";
 
 import type {
   ExcalidrawElement,
@@ -114,6 +123,34 @@ export class Scene {
 
   private callbacks: Set<SceneStateCallback> = new Set();
 
+  private textFontFamily: FontFamily | undefined;
+  private textFontEnvironment: RenderEnvironment | undefined;
+  private readonly fixedTextColor: string | undefined;
+
+  setTextFontFamily(
+    fontFamily?: FontFamily,
+    renderEnvironment?: RenderEnvironment,
+  ) {
+    if (
+      this.textFontFamily === fontFamily &&
+      this.textFontEnvironment === renderEnvironment
+    ) {
+      return;
+    }
+    this.textFontFamily = fontFamily;
+    this.textFontEnvironment = renderEnvironment;
+    if (fontFamily !== undefined && this.elements.length) {
+      const next = applySceneTextFont(
+        this.elements,
+        fontFamily,
+        renderEnvironment,
+      );
+      if (next !== this.elements) {
+        this.replaceAllElements(next);
+      }
+    }
+  }
+
   private nonDeletedElements: readonly Ordered<NonDeletedExcalidrawElement>[] =
     [];
   private nonDeletedElementsMap = toBrandedType<NonDeletedSceneElementsMap>(
@@ -170,8 +207,10 @@ export class Scene {
     elements: ElementsMapOrArray | null = null,
     options?: {
       skipValidation?: true;
+      fixedTextColor?: string;
     },
   ) {
+    this.fixedTextColor = options?.fixedTextColor;
     if (elements) {
       this.replaceAllElements(elements, options);
     }
@@ -277,7 +316,29 @@ export class Scene {
     },
   ) {
     // we do trust the insertion order on the map, though maybe we shouldn't and should prefer order defined by fractional indices
-    const _nextElements = toArray(nextElements);
+    const elements = toArray(nextElements);
+    const color = this.fixedTextColor;
+    const needsTextColor = (element: ExcalidrawElement) =>
+      !element.isDeleted &&
+      hasTextInk(element.type) &&
+      element.customData?.preserveColors !== true &&
+      element.strokeColor !== color;
+    const textColorElements =
+      color && elements.some(needsTextColor)
+        ? elements.map((element) =>
+            needsTextColor(element)
+              ? newElementWith(element, { strokeColor: color })
+              : element,
+          )
+        : elements;
+    const _nextElements =
+      this.textFontFamily !== undefined
+        ? applySceneTextFont(
+            textColorElements,
+            this.textFontFamily,
+            this.textFontEnvironment,
+          )
+        : textColorElements;
     const nextFrameLikes: ExcalidrawFrameLikeElement[] = [];
 
     if (!options?.skipValidation) {
@@ -419,6 +480,7 @@ export class Scene {
       isMidpointSnappingEnabled?: boolean;
       startInside?: boolean;
       endInside?: boolean;
+      snapToEdge?: boolean;
     } = {
       informMutation: true,
       isDragging: false,
@@ -427,10 +489,15 @@ export class Scene {
     const elementsMap = this.getNonDeletedElementsMap();
 
     const { version: prevVersion } = element;
+    const strokeColor = this.fixedTextColor;
     const { version: nextVersion } = mutateElement(
       element,
       elementsMap,
-      updates,
+      strokeColor &&
+        hasTextInk(element.type) &&
+        element.customData?.preserveColors !== true
+        ? { ...updates, strokeColor }
+        : updates,
       options,
     );
 

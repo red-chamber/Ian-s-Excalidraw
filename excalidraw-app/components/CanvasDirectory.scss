@@ -1,0 +1,113 @@
+.excalidraw .exc-region-top-left-host-slot > .canvas-directory {
+  // Only the toggle participates in the toolbar layout.
+  position: relative;
+  pointer-events: none;
+}
+
+.excalidraw .canvas-directory {
+  color: var(--text-primary-color);
+  font: 0.875rem var(--ui-font);
+
+  button {
+    padding: 0.35rem 0.5rem;
+    color: inherit;
+    background-color: var(--island-bg-color);
+    border: 1px solid var(--default-border-color);
+    border-radius: var(--border-radius-md);
+    font: inherit;
+    cursor: pointer;
+    pointer-events: var(--ui-pointerEvents, auto);
+
+    &:hover {
+      background-color: var(--button-hover-bg);
+    }
+
+    &[aria-expanded="true"],
+    &[aria-current] {
+      border-color: var(--color-primary);
+      color: var(--color-primary);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-primary);
+      outline-offset: -2px;
+    }
+
+    &:disabled {
+      color: var(--color-gray-50);
+      cursor: default;
+    }
+  }
+
+  .canvas-directory__toggle {
+    display: grid;
+    place-items: center;
+    inline-size: var(--lg-button-size);
+    block-size: var(--lg-button-size);
+    padding: 0;
+    border-radius: var(--border-radius-lg);
+
+    svg {
+      inline-size: 1.25rem;
+      block-size: 1.25rem;
+    }
+  }
+}
+
+.canvas-directory__content {
+  position: absolute;
+  inset-block-start: calc(100% + 0.5rem);
+  inset-inline-start: 0;
+  z-index: 2;
+  inline-size: min(15rem, calc(100vw - 2rem));
+  max-block-size: calc(100dvh - 4.5rem);
+  overflow-y: auto;
+  background: transparent;
+  pointer-events: none;
+
+  p {
+    margin: 0.35rem 0;
+  }
+
+  p,
+  code {
+    text-shadow: 1px 0 var(--island-bg-color), -1px 0 var(--island-bg-color),
+      0 1px var(--island-bg-color), 0 -1px var(--island-bg-color);
+  }
+}
+
+.canvas-directory__actions,
+.canvas-directory__colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.canvas-directory__files {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.35rem 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    min-inline-size: 0;
+  }
+
+  button {
+    display: block;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.canvas-directory__colors code {
+  padding: 0.1rem 0.25rem;
+  border: 1px solid var(--default-border-color);
+  border-radius: var(--border-radius-sm);
+  font-size: 0.75rem;
+}

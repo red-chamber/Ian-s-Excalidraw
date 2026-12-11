@@ -116,7 +116,11 @@ export const actionUnbindText = register({
   predicate: (elements, appState, _, app) => {
     const selectedElements = app.scene.getSelectedElements(appState);
 
-    return selectedElements.some((element) => hasBoundTextElement(element));
+    const elementsMap = app.scene.getNonDeletedElementsMap();
+    return selectedElements.some((element) => {
+      const label = getBoundTextElement(element, elementsMap);
+      return label && !label.shapeTextBox;
+    });
   },
   perform: (elements, appState, _, app) => {
     const selectedElements = app.scene.getSelectedElements(appState);
@@ -124,7 +128,7 @@ export const actionUnbindText = register({
     const freedTextElements: NonDeletedExcalidrawElement[] = [];
     selectedElements.forEach((element) => {
       const boundTextElement = getBoundTextElement(element, elementsMap);
-      if (boundTextElement) {
+      if (boundTextElement && !boundTextElement.shapeTextBox) {
         freedTextElements.push(boundTextElement);
         unbindTextFromContainer(element, boundTextElement, app);
       }

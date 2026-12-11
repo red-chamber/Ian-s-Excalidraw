@@ -16,6 +16,7 @@ import {
   isRestylableFill,
   newLinearElement,
   ShapeCache,
+  supportsIndependentBackground,
 } from "@excalidraw/element";
 
 import type {
@@ -25,6 +26,7 @@ import type {
 
 import { actionChangeBucketFillBackgroundColor } from "../actions";
 import { editorJotaiStore } from "../editor-jotai";
+import { resolveLibraryColor } from "../colorLibrary";
 import { t } from "../i18n";
 
 import { activeEyeDropperAtom, type EyeDropperProperties } from "./EyeDropper";
@@ -78,6 +80,9 @@ export class AppBucketFill {
   };
 
   cycleBackgroundColor = () => {
+    if (this.app.state.colorLibrary) {
+      return;
+    }
     const currentColor = this.getBucketFillBackgroundColor(
       this.app.state.currentItemBackgroundColor,
     );
@@ -95,6 +100,9 @@ export class AppBucketFill {
   };
 
   openTemporaryEyeDropper = () => {
+    if (this.app.state.colorLibrary) {
+      return;
+    }
     if (editorJotaiStore.get(activeEyeDropperAtom)) {
       return;
     }
@@ -134,9 +142,10 @@ export class AppBucketFill {
       this.app.state.currentItemBackgroundColor,
     );
     if (
-      element.backgroundColor === backgroundColor &&
-      element.fillStyle === this.app.state.currentItemFillStyle &&
-      element.opacity === this.app.state.currentItemOpacity
+      isTransparent(backgroundColor) ||
+      (element.backgroundColor === backgroundColor &&
+        element.fillStyle === this.app.state.currentItemFillStyle &&
+        element.opacity === this.app.state.currentItemOpacity)
     ) {
       return;
     }
@@ -158,6 +167,9 @@ export class AppBucketFill {
     const backgroundColor = this.getBucketFillBackgroundColor(
       this.app.state.currentItemBackgroundColor,
     );
+    if (isTransparent(backgroundColor)) {
+      return;
+    }
 
     const elements = this.app.scene.getNonDeletedElements();
     const elementsMap = this.app.scene.getNonDeletedElementsMap();
@@ -198,6 +210,27 @@ export class AppBucketFill {
       return;
     }
 
+    const owner = result.ownerId ? elementsMap.get(result.ownerId) : null;
+    if (
+      this.app.props.UIOptions.shapeTextOnly &&
+      owner &&
+      supportsIndependentBackground(owner) &&
+      result.boundaryElementIds.length === 0
+    ) {
+      if (owner.locked) {
+        return;
+      }
+      const { currentItemFillStyle, currentItemOpacity } = this.app.state;
+      this.app.scene.mutateElement(owner, {
+        backgroundColor,
+        fillStyle: currentItemFillStyle,
+        backgroundOpacity: currentItemOpacity,
+      });
+      ShapeCache.delete(owner);
+      this.app.scheduleCapture();
+      return;
+    }
+
     // re-clicking an already-filled region shouldn't stack a duplicate:
     // restyle the existing fill with the current settings, or no-op when
     // nothing would change
@@ -221,7 +254,6 @@ export class AppBucketFill {
       pointFrom<LocalPoint>(p[0] - originX, p[1] - originY),
     );
 
-    const owner = result.ownerId ? elementsMap.get(result.ownerId) : null;
     // owner-less fills (regions formed by open lines) take their frame from
     // the click position and only inherit a group shared by every boundary
     const frameId = owner
@@ -294,8 +326,14 @@ export class AppBucketFill {
     backgroundColor: string,
     /** supply only for display purposes such as when applying to the cursor */
     theme?: Theme,
-  ) =>
-    isTransparent(backgroundColor)
-      ? COLOR_PALETTE.green[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX]
-      : applyDarkModeFilter(backgroundColor, theme === THEME.DARK);
+  ) => {
+    const { colorLibrary } = this.app.state;
+    const color = resolveLibraryColor(colorLibrary, backgroundColor);
+    const fallback = colorLibrary
+      ? colorLibrary.colors[0] ?? "transparent"
+      : COLOR_PALETTE.green[DEFAULT_ELEMENT_BACKGROUND_COLOR_INDEX];
+    return isTransparent(color)
+      ? fallback
+      : applyDarkModeFilter(color, theme === THEME.DARK);
+  };
 }

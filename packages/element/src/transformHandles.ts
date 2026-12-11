@@ -121,8 +121,9 @@ export const canResizeFromSides = (editorInterface: EditorInterface) => {
 
 export const getOmitSidesForEditorInterface = (
   editorInterface: EditorInterface,
+  showSideHandles = false,
 ) => {
-  if (canResizeFromSides(editorInterface)) {
+  if (!showSideHandles && canResizeFromSides(editorInterface)) {
     return DEFAULT_OMIT_SIDES;
   }
 
@@ -137,6 +138,7 @@ export const getTransformHandlesFromCoords = (
   omitSides: { [T in TransformHandleType]?: boolean } = {},
   margin = 4,
   spacing = DEFAULT_TRANSFORM_HANDLE_SPACING,
+  outsetSideHandles = false,
 ): TransformHandles => {
   const size = transformHandleSizes[pointerType];
   const handleWidth = size / zoom.value;
@@ -216,11 +218,14 @@ export const getTransformHandlesFromCoords = (
   // Note: we render using "mouse" size so we should also use "mouse" size for this check
   const minimumSizeForEightHandles =
     (5 * transformHandleSizes.mouse) / zoom.value;
+  const sideOutset = outsetSideHandles
+    ? transformHandleSizes.mouse / (2 * zoom.value)
+    : 0;
   if (Math.abs(width) > minimumSizeForEightHandles) {
     if (!omitSides.n) {
       transformHandles.n = generateTransformHandle(
         x1 + width / 2 - handleWidth / 2,
-        y1 - dashedLineMargin - handleMarginY + centeringOffset,
+        y1 - dashedLineMargin - handleMarginY + centeringOffset - sideOutset,
         handleWidth,
         handleHeight,
         cx,
@@ -231,7 +236,7 @@ export const getTransformHandlesFromCoords = (
     if (!omitSides.s) {
       transformHandles.s = generateTransformHandle(
         x1 + width / 2 - handleWidth / 2,
-        y2 + dashedLineMargin - centeringOffset,
+        y2 + dashedLineMargin - centeringOffset + sideOutset,
         handleWidth,
         handleHeight,
         cx,
@@ -243,7 +248,7 @@ export const getTransformHandlesFromCoords = (
   if (Math.abs(height) > minimumSizeForEightHandles) {
     if (!omitSides.w) {
       transformHandles.w = generateTransformHandle(
-        x1 - dashedLineMargin - handleMarginX + centeringOffset,
+        x1 - dashedLineMargin - handleMarginX + centeringOffset - sideOutset,
         y1 + height / 2 - handleHeight / 2,
         handleWidth,
         handleHeight,
@@ -254,7 +259,7 @@ export const getTransformHandlesFromCoords = (
     }
     if (!omitSides.e) {
       transformHandles.e = generateTransformHandle(
-        x2 + dashedLineMargin - centeringOffset,
+        x2 + dashedLineMargin - centeringOffset + sideOutset,
         y1 + height / 2 - handleHeight / 2,
         handleWidth,
         handleHeight,
@@ -274,6 +279,7 @@ export const getTransformHandles = (
   elementsMap: ElementsMap,
   pointerType: PointerType = "mouse",
   omitSides: { [T in TransformHandleType]?: boolean } = DEFAULT_OMIT_SIDES,
+  alignToBounds = false,
 ): TransformHandles => {
   // so that when locked element is selected (especially when you toggle lock
   // via keyboard) the locked element is visually distinct, indicating
@@ -302,16 +308,20 @@ export const getTransformHandles = (
         omitSides = OMIT_SIDES_FOR_LINE_BACKSLASH;
       }
     }
-  } else if (isFrameLikeElement(element)) {
+  } else if (
+    isFrameLikeElement(element) ||
+    (element.type === "text" && element.shapeTextBox)
+  ) {
     omitSides = {
       ...omitSides,
       rotation: true,
     };
   }
-  const margin = isLinearElement(element)
-    ? DEFAULT_TRANSFORM_HANDLE_SPACING + 8
-    : isImageElement(element)
+  const handlesOnBounds = alignToBounds || isImageElement(element);
+  const margin = handlesOnBounds
     ? 0
+    : isLinearElement(element)
+    ? DEFAULT_TRANSFORM_HANDLE_SPACING + 8
     : DEFAULT_TRANSFORM_HANDLE_SPACING;
   return getTransformHandlesFromCoords(
     getElementAbsoluteCoords(element, elementsMap, true),
@@ -320,7 +330,8 @@ export const getTransformHandles = (
     pointerType,
     omitSides,
     margin,
-    isImageElement(element) ? 0 : undefined,
+    handlesOnBounds ? 0 : undefined,
+    alignToBounds,
   );
 };
 

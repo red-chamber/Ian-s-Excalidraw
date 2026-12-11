@@ -59,6 +59,8 @@ type _ExcalidrawElementBase = Readonly<{
   y: number;
   strokeColor: string;
   backgroundColor: string;
+  /** Independent fill opacity (0–100). Unset uses the legacy element opacity. */
+  backgroundOpacity?: number;
   fillStyle: FillStyle;
   strokeWidth: number;
   strokeStyle: StrokeStyle;
@@ -311,6 +313,8 @@ export type ExcalidrawTextElement = _ExcalidrawElementBase &
     verticalAlign: VerticalAlign;
     containerId: ExcalidrawTextContainer["id"] | null;
     originalText: string;
+    textStyles?: readonly import("./textStyles").TextStyleRange[];
+    shapeTextBox?: import("./shapeTextBox").ShapeTextBox;
     /**
      * If `true` the width will fit the text. If `false`, the text will
      * wrap to fit the width.
@@ -361,6 +365,8 @@ export type BindMode = "inside" | "orbit" | "skip";
 
 export type FixedPointBinding = {
   elementId: ExcalidrawBindableElement["id"];
+  /** Put the connector tip on the outline, with no binding gap. */
+  snapToEdge?: boolean;
 
   // Represents the fixed point binding information in form of a vertical and
   // horizontal ratio (i.e. a percentage value in the 0.0-1.0 range). This ratio
@@ -841,6 +847,7 @@ export type StaticCanvasRenderConfig = {
   /** when exporting the behavior is slightly different (e.g. we can't use
    CSS filters), and we disable render optimizations for best output */
   isExporting: boolean;
+  abbreviateText?: boolean;
   embedsValidationStatus: EmbedsValidationStatus;
   elementsPendingErasure: ElementsPendingErasure;
   pendingFlowchartNodes: PendingExcalidrawElements | null;

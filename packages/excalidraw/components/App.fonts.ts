@@ -2,6 +2,7 @@ import throttle from "lodash.throttle";
 
 import {
   isCustomFontFamily,
+  getLocalFontName,
   isFontMetadataAvailable,
   isSafari,
   reconcileLineHeight,
@@ -365,7 +366,7 @@ export class AppFonts {
     element: ExcalidrawTextElement,
   ): "family" | "glyphs" | null => {
     const family = element.fontFamily;
-    if (!isCustomFontFamily(family)) {
+    if (!isCustomFontFamily(family) || getLocalFontName(family)) {
       return null;
     }
     if (

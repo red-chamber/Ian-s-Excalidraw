@@ -20,6 +20,7 @@ import { CanvasError, ImageSceneDataError } from "../errors";
 import { getScrollToContentState } from "../scene";
 
 import { decodeSvgBase64Payload } from "./encode";
+import { hasMathSceneContent, prepareMathScene } from "./mathScene";
 
 import { base64ToString, stringToBase64, toByteString } from "./encode";
 import { isValidExcalidrawData, isValidLibrary } from "./validate";
@@ -164,7 +165,14 @@ export const loadSceneOrLibraryFromBlob = async (
       throw error;
     }
     if (isValidExcalidrawData(data)) {
-      const elements = restoreElements(data.elements, localElements, {
+      const rawElements = data.elements as readonly ExcalidrawElement[] | undefined;
+      const sourceElements = hasMathSceneContent(rawElements)
+        ? await prepareMathScene(rawElements).catch((error) => {
+            console.error(error);
+            return rawElements;
+          })
+        : rawElements;
+      const elements = restoreElements(sourceElements, localElements, {
         repairBindings: true,
         deleteInvisibleElements: true,
       });
@@ -176,6 +184,7 @@ export const loadSceneOrLibraryFromBlob = async (
             {
               theme: localAppState?.theme,
               fileHandle: fileHandle || blob.handle || null,
+              fixedViewBackgroundColor: false,
               ...cleanAppStateForExport(data.appState || {}),
               ...(localAppState
                 ? getScrollToContentState(elements, localAppState)

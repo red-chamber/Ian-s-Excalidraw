@@ -1,25 +1,14 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import type { ToolbarToolType } from "../components/Tools";
+import type { CustomizableToolbarTool } from "../toolbarPreferences";
 
 /**
  * Toolbar tools that may fold into the extra-tools dropdown when the toolbar
  * doesn't fit its column, in folding order (first folds first). Hand and
  * selection never fold.
  */
-export const TOOLBAR_FOLD_ORDER: readonly Extract<
-  ToolbarToolType,
-  | "eraser"
-  | "stickynote"
-  | "text"
-  | "freedraw"
-  | "line"
-  | "arrow"
-  | "ellipse"
-  | "diamond"
-  | "rectangle"
->[] = [
+export const TOOLBAR_FOLD_ORDER = [
   "eraser",
   "stickynote",
   "text",
@@ -29,9 +18,7 @@ export const TOOLBAR_FOLD_ORDER: readonly Extract<
   "ellipse",
   "diamond",
   "rectangle",
-];
-
-export type FoldableToolType = typeof TOOLBAR_FOLD_ORDER[number];
+] as const;
 
 /** sub-pixel slack, so rounding can't flip a tool in and out */
 const TOLERANCE_PX = 0.5;
@@ -47,9 +34,10 @@ export const getToolbarFoldCount = (
   fullWidth: number,
   step: number,
   availableWidth: number,
+  maxFoldable: number = TOOLBAR_FOLD_ORDER.length,
 ) =>
   Math.min(
-    TOOLBAR_FOLD_ORDER.length,
+    maxFoldable,
     Math.max(0, Math.ceil((fullWidth - availableWidth - TOLERANCE_PX) / step)),
   );
 
@@ -79,7 +67,7 @@ export const getToolbarFoldCount = (
  * Inert where layout isn't measurable (no ResizeObserver, zero sizes —
  * e.g. jsdom).
  *
- * @param layoutKey changes when a render changes the toolbar's own width
+ * @param isCompact changes when a render changes the toolbar's own width
  *   (compact ⇄ full styles panel), so the track follows in the same commit.
  *   Other changes of its width (e.g. the collab laser button appearing) are
  *   picked up by observing it, a frame later.
@@ -87,25 +75,49 @@ export const getToolbarFoldCount = (
 export const useToolbarFolding = (
   columnsRef: React.RefObject<HTMLElement | null>,
   enabled: boolean,
-  layoutKey: unknown,
+  isCompact: boolean,
+  hiddenTools: readonly CustomizableToolbarTool[],
+  extraTools: readonly CustomizableToolbarTool[],
 ) => {
   const [foldedCount, setFoldedCount] = useState(0);
+  const foldOrder = useMemo(
+    () => [
+      ...[...extraTools].reverse(),
+      ...TOOLBAR_FOLD_ORDER.filter(
+        (type) =>
+          !hiddenTools.includes(type) ||
+          (type === "freedraw" &&
+            isCompact &&
+            !hiddenTools.includes("autoshape")),
+      ),
+    ],
+    [hiddenTools, isCompact, extraTools],
+  );
+  const renderedCount = Math.min(foldedCount, foldOrder.length);
 
   /** the folded count the toolbar is currently rendered with */
-  const renderedCountRef = useRef(foldedCount);
+  const renderedCountRef = useRef(renderedCount);
   useLayoutEffect(() => {
-    renderedCountRef.current = foldedCount;
+    renderedCountRef.current = renderedCount;
   });
 
   useLayoutEffect(() => {
     const columns = columnsRef.current;
-    const ResizeObserver = columns?.ownerDocument.defaultView?.ResizeObserver;
+    const ownerWindow = columns?.ownerDocument.defaultView;
+    const ResizeObserver = ownerWindow?.ResizeObserver;
     const region = columns?.querySelector<HTMLElement>(
       ".exc-region-top-center",
     );
     const row = region?.querySelector<HTMLElement>(".App-toolbar-container");
 
-    if (!enabled || !columns || !ResizeObserver || !region || !row) {
+    if (
+      !enabled ||
+      !columns ||
+      !ownerWindow ||
+      !ResizeObserver ||
+      !region ||
+      !row
+    ) {
       setFoldedCount(0);
       return;
     }
@@ -115,19 +127,20 @@ export const useToolbarFolding = (
      * column track they give — or null where layout isn't measurable.
      */
     const measure = () => {
-      // never folds, and is as wide as the tools that do
+      // More tools stays visible, even if every drawing tool has been moved.
       const tool = row.querySelector<HTMLElement>(
-        '[data-testid="toolbar-hand"]',
+        ".App-toolbar__extra-tools-trigger",
       );
+      const toolRow = tool?.closest(".Stack_horizontal");
       const rowWidth = row.getBoundingClientRect().width;
-      if (!tool?.parentElement || rowWidth <= 0) {
+      if (!tool || !toolRow || rowWidth <= 0) {
         return null;
       }
       const step =
         tool.getBoundingClientRect().width +
-        (parseFloat(getComputedStyle(tool.parentElement).columnGap) || 0);
+        (parseFloat(ownerWindow.getComputedStyle(toolRow).columnGap) || 0);
       const fullWidth = rowWidth + renderedCountRef.current * step;
-      const minWidth = fullWidth - TOOLBAR_FOLD_ORDER.length * step;
+      const minWidth = fullWidth - foldOrder.length * step;
       if (step <= 0 || minWidth <= 0) {
         return null;
       }
@@ -147,6 +160,7 @@ export const useToolbarFolding = (
             metrics.fullWidth,
             metrics.step,
             region.getBoundingClientRect().width,
+            foldOrder.length,
           )
         : 0;
       if (count === renderedCountRef.current) {
@@ -182,8 +196,8 @@ export const useToolbarFolding = (
         // a new track resizes the regions, which are observed and not
         // deeper than the toolbar: deferred to the next frame, so it can't
         // trip the ResizeObserver loop limit
-        cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => update(true));
+        ownerWindow.cancelAnimationFrame(frame);
+        frame = ownerWindow.requestAnimationFrame(() => update(true));
         return;
       }
       fold(true);
@@ -193,11 +207,11 @@ export const useToolbarFolding = (
     update(false);
 
     return () => {
-      cancelAnimationFrame(frame);
+      ownerWindow.cancelAnimationFrame(frame);
       observer.disconnect();
       columns.style.removeProperty(TRACK_VAR);
     };
-  }, [columnsRef, enabled, layoutKey]);
+  }, [columnsRef, enabled, foldOrder]);
 
-  return foldedCount;
+  return foldOrder.slice(0, renderedCount);
 };

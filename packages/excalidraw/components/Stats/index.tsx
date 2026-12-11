@@ -55,10 +55,17 @@ const STATS_TIMEOUT = 50;
 export const Stats = (props: StatsProps) => {
   const appState = useExcalidrawAppState();
   const sceneNonce = props.app.scene.getSceneNonce() || 1;
-  const selectedElements = props.app.scene.getSelectedElements({
-    selectedElementIds: appState.selectedElementIds,
-    includeBoundTextElement: false,
-  });
+  const selectedElements = props.app.scene
+    .getSelectedElements({
+      selectedElementIds: appState.selectedElementIds,
+      includeBoundTextElement: false,
+    })
+    .filter(
+      (element) =>
+        !props.app.props.UIOptions.shapeTextOnly ||
+        element.type !== "text" ||
+        !element.shapeTextBox,
+    );
   const gridModeEnabled = isGridModeEnabled(props.app);
 
   return (
@@ -229,17 +236,13 @@ export const StatsInner = memo(
                 <div>{sceneDimension.height}</div>
               </StatsRow>
               {gridModeEnabled && (
-                <>
-                  <StatsRow heading>Canvas</StatsRow>
-                  <StatsRow>
-                    <CanvasGrid
-                      property="gridStep"
-                      scene={scene}
-                      appState={appState}
-                      setAppState={setAppState}
-                    />
-                  </StatsRow>
-                </>
+                <StatsRow>
+                  <CanvasGrid
+                    scene={scene}
+                    appState={appState}
+                    setAppState={setAppState}
+                  />
+                </StatsRow>
               )}
             </StatsRows>
 

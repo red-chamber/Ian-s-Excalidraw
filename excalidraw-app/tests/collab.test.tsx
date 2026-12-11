@@ -6,7 +6,6 @@ import {
 import { syncInvalidIndices } from "@excalidraw/element";
 import { API } from "@excalidraw/excalidraw/tests/helpers/api";
 import { act, render, waitFor } from "@excalidraw/excalidraw/tests/test-utils";
-import { vi } from "vitest";
 
 import {
   StoreIncrement,
@@ -18,59 +17,7 @@ import ExcalidrawApp from "../App";
 
 const { h } = window;
 
-Object.defineProperty(window, "crypto", {
-  value: {
-    getRandomValues: (arr: number[]) =>
-      arr.forEach((v, i) => (arr[i] = Math.floor(Math.random() * 256))),
-    subtle: {
-      generateKey: () => {},
-      exportKey: () => ({ k: "sTdLvMC_M3V8_vGa3UVRDg" }),
-    },
-  },
-});
-
-vi.mock("../../excalidraw-app/data/firebase.ts", () => {
-  const loadFromFirebase = async () => null;
-  const saveToFirebase = () => {};
-  const isSavedToFirebase = () => true;
-  const loadFilesFromFirebase = async () => ({
-    loadedFiles: [],
-    erroredFiles: [],
-  });
-  const saveFilesToFirebase = async () => ({
-    savedFiles: new Map(),
-    erroredFiles: new Map(),
-  });
-
-  return {
-    loadFromFirebase,
-    saveToFirebase,
-    isSavedToFirebase,
-    loadFilesFromFirebase,
-    saveFilesToFirebase,
-  };
-});
-
-vi.mock("socket.io-client", () => {
-  return {
-    default: () => {
-      return {
-        close: () => {},
-        on: () => {},
-        once: () => {},
-        off: () => {},
-        emit: () => {},
-      };
-    },
-  };
-});
-
-/**
- * These test would deserve to be extended by testing collab with (at least) two clients simultanouesly,
- * while having access to both scenes, appstates stores, histories and etc.
- * i.e. multiplayer history tests could be a good first candidate, as we could test both history stacks simultaneously.
- */
-describe("collaboration", () => {
+describe("app scene history", () => {
   it("should emit two ephemeral increments even though updates get batched", async () => {
     const durableIncrements: DurableIncrement[] = [];
     const ephemeralIncrements: EphemeralIncrement[] = [];
@@ -111,7 +58,7 @@ describe("collaboration", () => {
       expect(durableIncrements.length).toBe(1);
     });
 
-    // simulate two batched remote updates
+    // Apply two scene updates that should not enter the undo stack.
     act(() => {
       h.app.updateScene({
         elements: [newElementWith(h.elements[0], { x: 100 })],
@@ -188,8 +135,11 @@ describe("collaboration", () => {
       ]);
     });
 
-    // one form of force deletion happens when starting the collab, not to sync potentially sensitive data into the server
-    window.collab.startCollaboration(null);
+    // Replace the live scene without recording a new history entry.
+    API.updateScene({
+      elements: syncInvalidIndices([rect1]),
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
 
     await waitFor(() => {
       expect(API.getUndoStack().length).toBe(2);

@@ -38,6 +38,8 @@ import {
 
 import { CaptureUpdateAction } from "@excalidraw/history";
 
+import { supportsIndependentBackground } from "@excalidraw/element";
+
 import type { ExcalidrawTextElement } from "@excalidraw/element/types";
 
 import { paintIcon } from "../components/icons";
@@ -124,6 +126,15 @@ export const actionPasteStyles = register({
               strokeStyle: elementStylesToCopyFrom?.strokeStyle,
               fillStyle: elementStylesToCopyFrom?.fillStyle,
               opacity: elementStylesToCopyFrom?.opacity,
+              ...(supportsIndependentBackground(element) &&
+              (element.backgroundOpacity != null ||
+                elementStylesToCopyFrom.backgroundOpacity != null)
+                ? {
+                    backgroundOpacity:
+                      elementStylesToCopyFrom.backgroundOpacity ??
+                      elementStylesToCopyFrom.opacity,
+                  }
+                : {}),
               roughness: elementStylesToCopyFrom?.roughness,
               roundness: elementStylesToCopyFrom.roundness
                 ? canApplyRoundnessTypeToElement(

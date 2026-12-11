@@ -11,6 +11,7 @@ import {
   actionShortcuts,
   actionToggleArrowBinding,
   actionToggleGridMode,
+  actionToggleGridSnap,
   actionToggleMidpointSnapping,
   actionToggleObjectsSnapMode,
   actionToggleSearchMenu,
@@ -49,7 +50,6 @@ import {
 } from "../icons";
 import {
   boltIcon,
-  DeviceDesktopIcon,
   ExportIcon,
   ExportImageIcon,
   HelpIcon,
@@ -210,61 +210,38 @@ export const ClearCanvas = () => {
 };
 ClearCanvas.displayName = "ClearCanvas";
 
-export const ToggleTheme = (
-  props:
-    | {
-        allowSystemTheme: true;
-        /**
-         * Controls the theme of this UI component only.
-         * You should subscribe to `props.onThemeChange` and control the theme
-         * upstream.
-         */
-        theme: Theme | "system";
-      }
-    | {
-        allowSystemTheme: false;
-      },
-) => {
+export const ToggleTheme = ({
+  showChoices = false,
+}: {
+  showChoices?: boolean;
+}) => {
   const { t } = useI18n();
   const appState = useUIAppState();
   const actionManager = useExcalidrawActionManager();
   const shortcut = getShortcutFromShortcutName("toggleTheme");
-  const appProps = useAppProps();
 
   if (!actionManager.isActionEnabled(actionToggleTheme)) {
     return null;
   }
 
-  if (props?.allowSystemTheme) {
+  if (showChoices) {
     return (
-      <DropdownMenuItemContentRadio
+      <DropdownMenuItemContentRadio<Theme>
         name="theme"
-        value={props.theme}
-        onChange={(value: Theme | "system") => {
-          if (appProps.onThemeChange) {
-            appProps.onThemeChange(value);
-            return;
-          }
-
-          console.warn(
-            "MainMenu.DefaultItems.ToggleTheme: `<Excalidraw/> props.onThemeChange` must be defined to use system theme selection.",
-          );
-        }}
+        value={appState.theme}
+        onChange={(theme) =>
+          actionManager.executeAction(actionToggleTheme, "ui", theme)
+        }
         choices={[
           {
             value: THEME.LIGHT,
             label: SunIcon,
-            ariaLabel: `${t("buttons.lightMode")} - ${shortcut}`,
+            ariaLabel: t("buttons.lightMode"),
           },
           {
             value: THEME.DARK,
             label: MoonIcon,
-            ariaLabel: `${t("buttons.darkMode")} - ${shortcut}`,
-          },
-          {
-            value: "system",
-            label: DeviceDesktopIcon,
-            ariaLabel: t("buttons.systemMode"),
+            ariaLabel: t("buttons.darkMode"),
           },
         ]}
       >
@@ -459,13 +436,14 @@ const PreferencesInputDeviceItem = () => {
   const { t } = useI18n();
   const appState = useUIAppState();
   const setAppState = useExcalidrawSetAppState();
+  const { defaultInputDevice } = useAppProps().UIOptions;
 
   return (
     <DropdownMenuItemContentRadio<Exclude<InputDevice, "auto">>
       name="inputDevice"
       icon={emptyIcon}
       // `auto` isn't offered yet; the radio shows what it resolves to
-      value={resolveInputDevice(appState.inputDevice)}
+      value={resolveInputDevice(appState.inputDevice, defaultInputDevice)}
       onChange={(value) => {
         setAppState({
           inputDevice: value,
@@ -564,16 +542,31 @@ export const PreferencesToggleGridModeItem = () => {
   const appState = useUIAppState();
 
   return (
-    <DropdownMenuItemCheckbox
-      checked={appState.gridModeEnabled}
-      shortcut={getShortcutFromShortcutName("gridMode")}
-      onSelect={(event) => {
-        actionManager.executeAction(actionToggleGridMode);
-        event.preventDefault();
-      }}
-    >
-      {t("labels.toggleGrid")}
-    </DropdownMenuItemCheckbox>
+    <>
+      <DropdownMenuItemCheckbox
+        checked={appState.gridModeEnabled}
+        shortcut={getShortcutFromShortcutName("gridMode")}
+        onSelect={(event) => {
+          actionManager.executeAction(actionToggleGridMode);
+          event.preventDefault();
+        }}
+      >
+        {t("labels.toggleGrid")}
+      </DropdownMenuItemCheckbox>
+      {actionManager.isActionEnabled(actionToggleGridSnap) && (
+        <DropdownMenuItemCheckbox
+          role="menuitemcheckbox"
+          aria-checked={actionToggleGridSnap.checked!(appState)}
+          checked={actionToggleGridSnap.checked!(appState)}
+          onSelect={(event) => {
+            actionManager.executeAction(actionToggleGridSnap);
+            event.preventDefault();
+          }}
+        >
+          {t("labels.snapToGrid")}
+        </DropdownMenuItemCheckbox>
+      )}
+    </>
   );
 };
 

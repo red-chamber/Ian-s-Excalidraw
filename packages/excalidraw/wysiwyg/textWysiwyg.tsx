@@ -47,7 +47,22 @@ import { getLineHeightInPx } from "@excalidraw/element";
 import { getLineWidth } from "@excalidraw/element";
 import { normalizeText } from "@excalidraw/element";
 import { wrapText } from "@excalidraw/element";
+import { isEssentialEditorKey } from "../keyboardPolicy";
 import { getWrappedTextLines } from "@excalidraw/element";
+import {
+  getMathSpans,
+  isMathTextReady,
+  loadMathText,
+  applyTextStyle,
+  mapTextStyles,
+  type TextStyleRange,
+} from "@excalidraw/element";
+import {
+  DEFAULT_COLOR_LIBRARY,
+  getElementWithLibraryColors,
+  resolveLibraryColor,
+} from "../colorLibrary";
+import { createTextFormatMenu } from "./textFormatMenu";
 import {
   isArrowElement,
   isBoundToContainer,
@@ -320,8 +335,15 @@ export const textWysiwyg = ({
    * Note: `text`, which can be wrapped and therefore different from `originalText`,
    *       is derived from `originalText`
    */
-  onChange?: (nextOriginalText: string) => void;
-  onSubmit: (data: { viaKeyboard: boolean; nextOriginalText: string }) => void;
+  onChange?: (data: {
+    nextOriginalText: string;
+    textStyles: readonly TextStyleRange[];
+  }) => void;
+  onSubmit: (data: {
+    viaKeyboard: boolean;
+    nextOriginalText: string;
+    textStyles: readonly TextStyleRange[];
+  }) => void;
   getViewportCoords: (x: number, y: number) => [number, number];
   element: ExcalidrawTextElement;
   canvas: HTMLCanvasElement;
@@ -334,6 +356,15 @@ export const textWysiwyg = ({
 }): SubmitHandler => {
   const ownerDocument = excalidrawContainer?.ownerDocument ?? document;
   const ownerWindow = ownerDocument.defaultView ?? window;
+  let mathEditor: ReturnType<
+    typeof import("./mathTextEditor").mountMathTextEditor
+  > | null = null;
+  let mathEditorLoading = false;
+  let mathBlurEnabled = true;
+  const emptyTextStyles: readonly TextStyleRange[] = [];
+  let textStyles = element.textStyles ?? emptyTextStyles;
+  let stylesBeforeActivation: readonly TextStyleRange[] | undefined;
+  let styleSource = element.originalText;
   // the editor's box: the part of the canvas a caret is revealed into (see
   // onEditorBoxScroll)
   const editorBox =
@@ -405,7 +436,8 @@ export const textWysiwyg = ({
 
       let maxHeight = updatedTextElement.height;
 
-      if (container && updatedTextElement.containerId) {
+      const fixedBox = !!updatedTextElement.shapeTextBox;
+      if (container && updatedTextElement.containerId && !fixedBox) {
         if (isArrowElement(container)) {
           const boundTextCoords =
             LinearElementEditor.getBoundTextElementPosition(
@@ -497,12 +529,14 @@ export const textWysiwyg = ({
       // The editor box is the text's, never cut to the viewport: a caret past
       // the viewport's edge is revealed by panning the canvas (see
       // onEditorBoxScroll), and the editor stays on its text.
-      if (container) {
+      if (container && !fixedBox) {
         width += 0.5;
       }
 
       // add 5% buffer otherwise it causes wysiwyg to jump
-      height *= 1.05;
+      if (!fixedBox) {
+        height *= 1.05;
+      }
 
       const font = getFontString(updatedTextElement);
       const editorBoxLeft = updateEditorBoxInsets();
@@ -548,13 +582,16 @@ export const textWysiwyg = ({
         lineHeight: updatedTextElement.lineHeight,
         width: `${editorWidth}px`,
         height: `${height}px`,
+        overflow: fixedBox ? "auto" : "hidden",
         transformOrigin: "0 0",
         transform,
         textAlign,
         verticalAlign,
         color: applyDarkModeFilter(
-          updatedTextElement.strokeColor,
-          appState.theme === THEME.DARK,
+          getElementWithLibraryColors(updatedTextElement, appState.colorLibrary)
+            .strokeColor,
+          appState.theme === THEME.DARK &&
+            updatedTextElement.customData?.preserveColors !== true,
         ),
         opacity: updatedTextElement.opacity / 100,
       });
@@ -575,16 +612,19 @@ export const textWysiwyg = ({
       // box then grows to its text, or the browser scrolls the text inside
       // it to reveal the caret as you type, which shifts the lines you're
       // not on (vertically, and by up to half a pixel sideways)
-      if (editable.scrollHeight > editable.clientHeight) {
-        editable.style.height = `${editable.scrollHeight}px`;
+      if (!fixedBox) {
+        if (editable.scrollHeight > editable.clientHeight) {
+          editable.style.height = `${editable.scrollHeight}px`;
+        }
+        editable.scrollTop = 0;
       }
-      editable.scrollTop = 0;
       // For some reason updating font attribute doesn't set font family
       // hence updating font family explicitly for test environment
       if (isTestEnv()) {
         editable.style.fontFamily = getFontFamilyString(updatedTextElement);
       }
 
+      mathEditor?.syncStyle();
       app.scene.mutateElement(updatedTextElement, { x: coordX, y: coordY });
     }
   };
@@ -630,6 +670,155 @@ export const textWysiwyg = ({
   });
   editable.value = element.originalText;
   updateWysiwygStyle();
+
+  const focusEditor = () => {
+    if (mathEditor) {
+      mathEditor.focus();
+    } else {
+      editable.focus({ preventScroll: true });
+    }
+  };
+
+  const colorForDisplay = (color: string) =>
+    applyDarkModeFilter(
+      resolveLibraryColor(app.state.colorLibrary, color),
+      app.state.theme === THEME.DARK &&
+        element.customData?.preserveColors !== true,
+    );
+
+  const formatMenu =
+    app.props.UIOptions.shapeTextOnly && excalidrawContainer
+      ? createTextFormatMenu({
+          container: excalidrawContainer,
+          getContext: () => ({
+            from: editable.selectionStart,
+            to: editable.selectionEnd,
+            fontSize:
+              app.scene.getElement<ExcalidrawTextElement>(element.id)
+                ?.fontSize ?? element.fontSize,
+            color: getElementWithLibraryColors(element, app.state.colorLibrary)
+              .strokeColor,
+            palette:
+              app.state.colorLibrary?.colors ?? DEFAULT_COLOR_LIBRARY.colors,
+          }),
+          getStyles: () => mathEditor?.getStyles() ?? textStyles,
+          apply: (from, to, patch) => {
+            const styles = applyTextStyle(
+              mathEditor?.getStyles() ?? textStyles,
+              from,
+              Math.min(to, editable.value.length),
+              patch,
+            );
+            if (mathEditor) {
+              mathEditor.setStyles(styles);
+            } else {
+              stylesBeforeActivation ??= textStyles;
+              textStyles = styles;
+              styleSource = editable.value;
+              editable.dispatchEvent(new ownerWindow.Event("input"));
+            }
+          },
+          selectAll: () => {
+            editable.select();
+            mathEditor?.setSelection(0, editable.value.length);
+            focusEditor();
+          },
+          focusEditor,
+        })
+      : null;
+
+  const openFormatMenu = (event: MouseEvent) => {
+    const anchor =
+      event.target instanceof ownerWindow.HTMLElement ? event.target : editable;
+    formatMenu?.open(event, anchor);
+  };
+  if (formatMenu) {
+    editable.oncontextmenu = openFormatMenu;
+  }
+
+  const activateMathEditor = async () => {
+    const hasMath = getMathSpans(editable.value).length > 0;
+    const engineWasReady = isMathTextReady();
+    if (
+      mathEditorLoading ||
+      (!hasMath && !textStyles.length && !stylesBeforeActivation?.length) ||
+      (mathEditor && (!hasMath || engineWasReady))
+    ) {
+      return;
+    }
+    mathEditorLoading = true;
+    try {
+      const [, { mountMathTextEditor }] = await Promise.all([
+        hasMath ? loadMathText() : undefined,
+        import("./mathTextEditor"),
+      ]);
+      if (
+        isDestroyed ||
+        (!textStyles.length &&
+          !stylesBeforeActivation?.length &&
+          !getMathSpans(editable.value).length)
+      ) {
+        return;
+      }
+      if (hasMath && !engineWasReady) {
+        onChange?.({ nextOriginalText: editable.value, textStyles });
+      }
+      if (mathEditor) {
+        mathEditor.refreshFormulas();
+        return;
+      }
+      editable.onblur = null;
+      mathEditor = mountMathTextEditor(editable, {
+        textStyles: stylesBeforeActivation ?? textStyles,
+        focusOnMount: !formatMenu?.contains(ownerDocument.activeElement),
+        colorForDisplay,
+        onContextMenu: openFormatMenu,
+        onInput: (styles, source) => {
+          if (source !== editable.value) {
+            return;
+          }
+          if (styleSource !== source) {
+            formatMenu?.close();
+          }
+          textStyles = styles;
+          styleSource = source;
+          editable.dispatchEvent(new ownerWindow.Event("input"));
+          mathEditor?.syncText(textStyles);
+        },
+        onBlur: () => {
+          if (mathBlurEnabled && !isDestroyed) {
+            handleBlur();
+          }
+        },
+        onKeyDown: (event) => {
+          if (
+            !event.isComposing &&
+            (event.key === KEYS.ESCAPE ||
+              (event[KEYS.CTRL_OR_CMD] &&
+                (event.key === KEYS.ENTER || event.key.toLowerCase() === "s")))
+          ) {
+            editable.onkeydown?.call(editable, event);
+          }
+          event.stopPropagation();
+        },
+      });
+      if (stylesBeforeActivation) {
+        stylesBeforeActivation = undefined;
+        mathEditor.setStyles(textStyles);
+      }
+      updateWysiwygStyle();
+    } catch (error) {
+      console.error("Could not load inline formula editing", error);
+    } finally {
+      mathEditorLoading = false;
+      if (!isDestroyed && editable.isConnected && !mathEditor) {
+        editable.onblur = handleBlur;
+      }
+      if (!isDestroyed && !hasMath && getMathSpans(editable.value).length) {
+        void activateMathEditor();
+      }
+    }
+  };
 
   const getCaretIndexFromInitialSceneCoords = () => {
     if (!initialCaretSceneCoords || !currentTextLayout) {
@@ -895,7 +1084,7 @@ export const textWysiwyg = ({
         app.scene.getNonDeletedElementsMap(),
       );
 
-      if (container) {
+      if (container && !element.shapeTextBox) {
         const boundTextElement = getBoundTextElement(
           container,
           app.scene.getNonDeletedElementsMap(),
@@ -939,7 +1128,52 @@ export const textWysiwyg = ({
         editable.selectionStart = selectionStart;
         editable.selectionEnd = selectionStart;
       }
-      onChange(editable.value);
+      if (styleSource !== normalized) {
+        formatMenu?.close();
+      }
+      if (
+        styleSource !== normalized &&
+        (textStyles.length || stylesBeforeActivation?.length)
+      ) {
+        // The textarea can be edited before CodeMirror has loaded. Locate the changed
+        // span to keep the styles on the unchanged prefix and suffix of the document.
+        let start = 0;
+        let oldEnd = styleSource.length;
+        let newEnd = normalized.length;
+        while (
+          start < Math.min(oldEnd, newEnd) &&
+          styleSource[start] === normalized[start]
+        ) {
+          start++;
+        }
+        while (
+          oldEnd > start &&
+          newEnd > start &&
+          styleSource[oldEnd - 1] === normalized[newEnd - 1]
+        ) {
+          oldEnd--;
+          newEnd--;
+        }
+        const mapPosition = (position: number, association: -1 | 1) => {
+          if (position < start || (position === start && association < 0)) {
+            return position;
+          }
+          if (position > oldEnd || (position === oldEnd && association > 0)) {
+            return position + newEnd - oldEnd;
+          }
+          return association < 0 ? start : newEnd;
+        };
+        textStyles = mapTextStyles(textStyles, mapPosition);
+        if (stylesBeforeActivation) {
+          stylesBeforeActivation = mapTextStyles(
+            stylesBeforeActivation,
+            mapPosition,
+          );
+        }
+      }
+      styleSource = normalized;
+      onChange({ nextOriginalText: normalized, textStyles });
+      void activateMathEditor();
       // once the update, and any scroll it made (see
       // AppText.handleTextWysiwyg), is in the app's state
       queueMicrotask(followCaretFromUnderPanels);
@@ -947,6 +1181,18 @@ export const textWysiwyg = ({
   }
 
   editable.onkeydown = (event) => {
+    if (event.key === KEYS.ESCAPE && formatMenu?.close()) {
+      event.preventDefault();
+      event.stopPropagation();
+      focusEditor();
+      return;
+    }
+    if (
+      app.props.UIOptions.essentialShortcutsOnly &&
+      !isEssentialEditorKey(event)
+    ) {
+      return;
+    }
     if (!event.shiftKey && actionZoomIn.keyTest(event)) {
       event.preventDefault();
       app.actionManager.executeAction(
@@ -1137,6 +1383,7 @@ export const textWysiwyg = ({
     }
 
     isDestroyed = true;
+    const finalStyles = mathEditor?.getStyles() ?? textStyles;
     // cleanup must be run before onSubmit otherwise when app blurs the wysiwyg
     // it'd get stuck in an infinite loop of blur→onSubmit after we re-focus the
     // wysiwyg on update
@@ -1159,7 +1406,7 @@ export const textWysiwyg = ({
           )
         : null;
 
-    if (updateElement && container) {
+    if (updateElement && container && !updateElement.shapeTextBox) {
       if (editable.value.trim()) {
         const boundTextElementId = getBoundTextElementId(container);
         if (!boundTextElementId || boundTextElementId !== element.id) {
@@ -1195,6 +1442,7 @@ export const textWysiwyg = ({
     onSubmit({
       viaKeyboard: submittedViaKeyboard,
       nextOriginalText: editable.value,
+      textStyles: finalStyles,
     });
   };
 
@@ -1203,12 +1451,34 @@ export const textWysiwyg = ({
   // with the window: the edit goes on. Only a focus that moved elsewhere in
   // the document submits.
   const handleBlur = () => {
-    if (ownerDocument.activeElement !== editable) {
+    // The mouse press can blur the editor before the menu control gets focus
+    // or dispatches its click. Keep this editor alive throughout the menu.
+    if (formatMenu?.isOpen) {
+      return;
+    }
+    if (
+      !mathEditor?.contains(ownerDocument.activeElement) &&
+      ownerDocument.activeElement !== editable
+    ) {
       handleSubmit();
       return;
     }
     // nobody is typing while the window is away
     followsScene = true;
+  };
+
+  const handleFormatMenuFocusIn = (event: FocusEvent) => {
+    const target = event.target;
+    if (
+      formatMenu?.isOpen &&
+      target instanceof ownerWindow.Node &&
+      target !== ownerDocument.body &&
+      target !== editable &&
+      !mathEditor?.contains(target) &&
+      !formatMenu.contains(target)
+    ) {
+      handleSubmit();
+    }
   };
 
   // The window lost focus while submit was disabled for a press (see
@@ -1217,7 +1487,10 @@ export const textWysiwyg = ({
   const onWindowBlur = () => {
     ownerWindow.removeEventListener("blur", onWindowBlur);
     ownerWindow.removeEventListener("pointerup", bindBlurEvent);
-    editable.onblur = handleBlur;
+    mathBlurEnabled = true;
+    if (!mathEditor) {
+      editable.onblur = handleBlur;
+    }
     handleBlur();
   };
 
@@ -1229,6 +1502,8 @@ export const textWysiwyg = ({
     editable.onblur = null;
     editable.oninput = null;
     editable.onkeydown = null;
+    editable.oncontextmenu = null;
+    formatMenu?.close();
 
     if (observer) {
       observer.disconnect();
@@ -1242,6 +1517,7 @@ export const textWysiwyg = ({
     ownerWindow.removeEventListener("pointerup", bindBlurEvent);
     ownerWindow.removeEventListener("blur", onWindowBlur);
     ownerWindow.removeEventListener("beforeunload", handleSubmit);
+    ownerDocument.removeEventListener("focusin", handleFormatMenuFocusIn);
     unbindUpdate();
     unsubOnChange();
     unbindOnScroll();
@@ -1249,6 +1525,7 @@ export const textWysiwyg = ({
     editorBox?.style.removeProperty("left");
     editorBox?.style.removeProperty("right");
 
+    mathEditor?.destroy();
     editable.remove();
   };
 
@@ -1276,7 +1553,12 @@ export const textWysiwyg = ({
     ownerWindow.setTimeout(() => {
       // If we interacted within shape actions menu or its popovers/triggers,
       // keep submit disabled and don't steal focus back to textarea.
-      if (inShapeActionsMenu || isPropertiesTrigger || isPropertiesContent) {
+      if (
+        isDestroyed ||
+        inShapeActionsMenu ||
+        isPropertiesTrigger ||
+        isPropertiesContent
+      ) {
         return;
       }
 
@@ -1284,10 +1566,21 @@ export const textWysiwyg = ({
       // let the focus scroll the container: for a box reaching past the
       // viewport, revealing the caret the textarea has until the click's is
       // placed (the end of the value) would pan the canvas there.
-      editable.onblur = handleBlur;
-      editable.focus({ preventScroll: true });
+      mathBlurEnabled = true;
+      if (!mathEditor) {
+        editable.onblur = handleBlur;
+      }
+      if (formatMenu?.isOpen) {
+        pendingInitialSelection = null;
+        return;
+      }
+      focusEditor();
       if (pendingInitialSelection) {
         editable.setSelectionRange(
+          pendingInitialSelection.start,
+          pendingInitialSelection.end,
+        );
+        mathEditor?.setSelection(
           pendingInitialSelection.start,
           pendingInitialSelection.end,
         );
@@ -1297,6 +1590,7 @@ export const textWysiwyg = ({
   };
 
   const temporarilyDisableSubmit = () => {
+    mathBlurEnabled = false;
     editable.onblur = null;
     ownerWindow.addEventListener("pointerup", bindBlurEvent);
     // handle edge-case where pointerup doesn't fire e.g. due to user
@@ -1307,6 +1601,15 @@ export const textWysiwyg = ({
   // prevent blur when changing properties from the menu
   const onPointerDown = (event: PointerEvent) => {
     const target = event?.target;
+    if (target instanceof ownerWindow.Node && formatMenu?.contains(target)) {
+      return;
+    }
+    if (formatMenu?.contains(ownerDocument.activeElement)) {
+      // Blur the number field while it is still mounted, then let the
+      // outside press move focus through the editor's usual submit path.
+      focusEditor();
+    }
+    formatMenu?.close();
 
     // panning canvas
     if (event.button === POINTER_BUTTON.WHEEL) {
@@ -1410,7 +1713,15 @@ export const textWysiwyg = ({
   };
 
   // FIXME after we start emitting updates from Store for appState.theme
+  let lastColorLibrary = app.state.colorLibrary;
   const unsubOnChange = app.onChangeEmitter.on((elements) => {
+    if (
+      lastColorLibrary !== app.state.colorLibrary ||
+      app.state.theme !== LAST_THEME
+    ) {
+      lastColorLibrary = app.state.colorLibrary;
+      mathEditor?.refreshColors((color) => colorForDisplay(color));
+    }
     if (app.state.theme !== LAST_THEME) {
       updateWysiwygStyle();
     }
@@ -1437,7 +1748,10 @@ export const textWysiwyg = ({
     // written back.
     if (followsScene && isTextElement(latestElement)) {
       const nextValue = normalizeText(latestElement.originalText);
+      textStyles = latestElement.textStyles ?? emptyTextStyles;
+      styleSource = nextValue;
       if (nextValue !== editable.value) {
+        formatMenu?.close();
         const { selectionStart, selectionEnd } = editable;
         editable.value = nextValue;
         editable.setSelectionRange(
@@ -1446,12 +1760,13 @@ export const textWysiwyg = ({
         );
       }
     }
+    mathEditor?.syncText(textStyles);
     updateWysiwygStyle();
     const isPopupOpened = !!ownerDocument.activeElement?.closest(
       ".properties-content",
     );
-    if (!isPopupOpened) {
-      editable.focus({ preventScroll: true });
+    if (!isPopupOpened && !formatMenu?.contains(ownerDocument.activeElement)) {
+      focusEditor();
     }
   });
 
@@ -1519,7 +1834,16 @@ export const textWysiwyg = ({
     ownerWindow.addEventListener("resize", updateWysiwygStyle);
   }
 
-  editable.onpointerdown = (event) => event.stopPropagation();
+  editable.onpointerdown = (event) => {
+    if (
+      formatMenu &&
+      event.button === POINTER_BUTTON.SECONDARY &&
+      editable.selectionStart !== editable.selectionEnd
+    ) {
+      event.preventDefault();
+    }
+    event.stopPropagation();
+  };
   // (the cursor the canvas will have once the pointer leaves the editor)
   editable.addEventListener("pointermove", (event) =>
     app.text.primeCursorAroundEditedText(
@@ -1535,7 +1859,11 @@ export const textWysiwyg = ({
     });
   });
   ownerWindow.addEventListener("beforeunload", handleSubmit);
+  if (formatMenu) {
+    ownerDocument.addEventListener("focusin", handleFormatMenuFocusIn);
+  }
   editorBox!.appendChild(editable);
+  void activateMathEditor();
 
   return handleSubmit;
 };

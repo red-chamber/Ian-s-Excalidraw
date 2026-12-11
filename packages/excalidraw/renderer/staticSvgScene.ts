@@ -10,6 +10,7 @@ import {
   isTestEnv,
   getVerticalOffset,
   applyDarkModeFilter,
+  isTransparent,
   MIME_TYPES,
   STICKY_NOTE_EDGE_SHADOW_OPACITY,
   STICKY_NOTE_EDGE_SHADOW_WIDTH,
@@ -24,8 +25,18 @@ import {
   getEmbedLink,
 } from "@excalidraw/element";
 import { LinearElementEditor } from "@excalidraw/element";
-import { getBoundTextElement, getContainerElement } from "@excalidraw/element";
-import { getLineHeightInPx } from "@excalidraw/element";
+import {
+  getBoundTextElement,
+  getContainerElement,
+  getShapeTextVerticalOffset,
+} from "@excalidraw/element";
+import {
+  appendMathRun,
+  getLineHeightInPx,
+  getMathLineOffset,
+  measureTextElementRuns,
+  type TextStyle,
+} from "@excalidraw/element";
 import {
   isArrowElement,
   isIframeLikeElement,
@@ -33,7 +44,11 @@ import {
   isTextElement,
 } from "@excalidraw/element";
 
-import { getContainingFrame, isFrameClippable } from "@excalidraw/element";
+import {
+  getContainingFrame,
+  isFrameClippable,
+  orderFilledFramesForRender,
+} from "@excalidraw/element";
 
 import { getCornerRadius, isPathALoop } from "@excalidraw/element";
 
@@ -46,6 +61,7 @@ import {
 
 import { getElementAbsoluteCoords } from "@excalidraw/element";
 
+import { hasIndependentBackground } from "@excalidraw/element";
 import type {
   ExcalidrawElement,
   ExcalidrawTextElementWithContainer,
@@ -110,6 +126,12 @@ const renderElementToSvg = (
   offsetY: number,
   renderConfig: SVGRenderConfig,
 ) => {
+  if (
+    renderConfig.theme === THEME.DARK &&
+    element.customData?.preserveColors === true
+  ) {
+    renderConfig = { ...renderConfig, theme: THEME.LIGHT };
+  }
   const offset = { x: offsetX, y: offsetY };
   const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
   let cx = (x2 - x1) / 2 - (element.x - x1);
@@ -152,7 +174,7 @@ const renderElementToSvg = (
 
   const opacity =
     ((getContainingFrame(element, elementsMap)?.opacity ?? 100) *
-      element.opacity) /
+      (hasIndependentBackground(element) ? 100 : element.opacity)) /
     10000;
 
   switch (element.type) {
@@ -202,43 +224,43 @@ const renderElementToSvg = (
         group.setAttribute("opacity", `${opacity}`);
       }
 
-      const shadow = createPath(
-        getStickyNotePathCommands(element, { shadow: true }),
-        "#000",
-        STICKY_NOTE_SHADOW_OPACITY,
-      );
-      const commands = getStickyNotePathCommands(element);
-      const rect = createPath(
-        commands,
-        applyDarkModeFilter(
-          element.backgroundColor,
-          renderConfig.theme === THEME.DARK,
-        ),
-      );
-      const clipPath = svgRoot.ownerDocument.createElementNS(
-        SVG_NS,
-        "clipPath",
-      );
-      clipPath.setAttribute("id", `sticky-note-clipPath-${element.id}`);
-      clipPath.setAttribute("clipPathUnits", "userSpaceOnUse");
-      clipPath.appendChild(createPath(commands, "#000"));
-      addToRoot(clipPath, element);
+      if (!isTransparent(element.backgroundColor)) {
+        const shadow = createPath(
+          getStickyNotePathCommands(element, { shadow: true }),
+          "#000",
+          STICKY_NOTE_SHADOW_OPACITY,
+        );
+        const commands = getStickyNotePathCommands(element);
+        const rect = createPath(
+          commands,
+          applyDarkModeFilter(
+            element.backgroundColor,
+            renderConfig.theme === THEME.DARK,
+          ),
+        );
+        const clipPath = svgRoot.ownerDocument.createElementNS(
+          SVG_NS,
+          "clipPath",
+        );
+        clipPath.setAttribute("id", `sticky-note-clipPath-${element.id}`);
+        clipPath.setAttribute("clipPathUnits", "userSpaceOnUse");
+        clipPath.appendChild(createPath(commands, "#000"));
+        addToRoot(clipPath, element);
 
-      const edgeShadow = createPath(commands, "none");
-      edgeShadow.setAttribute("stroke", "#000");
-      edgeShadow.setAttribute(
-        "stroke-opacity",
-        `${STICKY_NOTE_EDGE_SHADOW_OPACITY}`,
-      );
-      edgeShadow.setAttribute(
-        "stroke-width",
-        `${STICKY_NOTE_EDGE_SHADOW_WIDTH * 2}`,
-      );
-      edgeShadow.setAttribute("clip-path", `url(#${clipPath.id})`);
+        const edgeShadow = createPath(commands, "none");
+        edgeShadow.setAttribute("stroke", "#000");
+        edgeShadow.setAttribute(
+          "stroke-opacity",
+          `${STICKY_NOTE_EDGE_SHADOW_OPACITY}`,
+        );
+        edgeShadow.setAttribute(
+          "stroke-width",
+          `${STICKY_NOTE_EDGE_SHADOW_WIDTH * 2}`,
+        );
+        edgeShadow.setAttribute("clip-path", `url(#${clipPath.id})`);
 
-      group.appendChild(shadow);
-      group.appendChild(rect);
-      group.appendChild(edgeShadow);
+        group.append(shadow, rect, edgeShadow);
+      }
 
       const footer = getStickyNoteFooter(element);
       if (footer) {
@@ -745,13 +767,14 @@ const renderElementToSvg = (
       }
       break;
     }
-    // frames are not rendered and only acts as a container
     case "frame":
     case "magicframe": {
-      if (
+      const fill =
+        element.type === "frame" && !isTransparent(element.backgroundColor);
+      const outline =
         renderConfig.frameRendering.enabled &&
-        renderConfig.frameRendering.outline
-      ) {
+        renderConfig.frameRendering.outline;
+      if (fill || outline) {
         const rect = svgRoot.ownerDocument.createElementNS(SVG_NS, "rect");
 
         rect.setAttribute(
@@ -767,15 +790,21 @@ const renderElementToSvg = (
         rect.setAttribute("rx", FRAME_STYLE.radius.toString());
         rect.setAttribute("ry", FRAME_STYLE.radius.toString());
 
-        rect.setAttribute("fill", "none");
+        const dark = renderConfig.theme === THEME.DARK;
         rect.setAttribute(
-          "stroke",
-          applyDarkModeFilter(
-            FRAME_STYLE.strokeColor,
-            renderConfig.theme === THEME.DARK,
-          ),
+          "fill",
+          fill ? applyDarkModeFilter(element.backgroundColor, dark) : "none",
         );
-        rect.setAttribute("stroke-width", FRAME_STYLE.strokeWidth.toString());
+        if (outline) {
+          rect.setAttribute(
+            "stroke",
+            applyDarkModeFilter(element.strokeColor, dark),
+          );
+          rect.setAttribute("stroke-width", FRAME_STYLE.strokeWidth.toString());
+        }
+        if (opacity !== 1) {
+          rect.setAttribute("opacity", String(opacity));
+        }
 
         addToRoot(rect, element);
       }
@@ -783,6 +812,9 @@ const renderElementToSvg = (
     }
     default: {
       if (isTextElement(element)) {
+        if (element.shapeTextBox && !element.originalText) {
+          return;
+        }
         const node = svgRoot.ownerDocument.createElementNS(SVG_NS, "g");
         if (opacity !== 1) {
           node.setAttribute("stroke-opacity", `${opacity}`);
@@ -795,6 +827,19 @@ const renderElementToSvg = (
             offsetY || 0
           }) rotate(${degree} ${cx} ${cy})`,
         );
+        if (element.shapeTextBox) {
+          const clipPath = svgRoot.ownerDocument.createElementNS(
+            SVG_NS,
+            "clipPath",
+          );
+          clipPath.id = `shape-text-clip-${element.id}`;
+          const rect = svgRoot.ownerDocument.createElementNS(SVG_NS, "rect");
+          rect.setAttribute("width", String(element.width));
+          rect.setAttribute("height", String(element.height));
+          clipPath.appendChild(rect);
+          node.appendChild(clipPath);
+          node.setAttribute("clip-path", `url(#${clipPath.id})`);
+        }
         const lines = element.text.replace(/\r\n?/g, "\n").split("\n");
         const lineHeightPx = getLineHeightInPx(
           element.fontSize,
@@ -818,25 +863,88 @@ const renderElementToSvg = (
             : element.textAlign === "right" || direction === "rtl"
             ? "end"
             : "start";
-        for (let i = 0; i < lines.length; i++) {
+        const textColor = applyDarkModeFilter(
+          element.strokeColor,
+          renderConfig.theme === THEME.DARK,
+        );
+        const appendText = (
+          value: string,
+          x: number,
+          y: number,
+          anchor: string,
+          style?: TextStyle,
+        ) => {
           const text = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
-          text.textContent = lines[i];
-          text.setAttribute("x", `${horizontalOffset}`);
-          text.setAttribute("y", `${i * lineHeightPx + verticalOffset}`);
+          text.textContent = value;
+          text.setAttribute("x", String(x));
+          text.setAttribute("y", String(y));
           text.setAttribute("font-family", getFontFamilyString(element));
-          text.setAttribute("font-size", `${element.fontSize}px`);
+          text.setAttribute(
+            "font-size",
+            `${style?.fontSize ?? element.fontSize}px`,
+          );
+          if (style?.bold) {
+            text.setAttribute("font-weight", "bold");
+          }
+          if (style?.italic) {
+            text.setAttribute("font-style", "italic");
+          }
           text.setAttribute(
             "fill",
-            applyDarkModeFilter(
-              element.strokeColor,
-              renderConfig.theme === THEME.DARK,
-            ),
+            style?.color
+              ? applyDarkModeFilter(
+                  style.color,
+                  renderConfig.theme === THEME.DARK,
+                )
+              : textColor,
           );
-          text.setAttribute("text-anchor", textAnchor);
+          text.setAttribute("text-anchor", anchor);
           text.setAttribute("style", "white-space: pre;");
           text.setAttribute("direction", direction);
           text.setAttribute("dominant-baseline", "alphabetic");
           node.appendChild(text);
+        };
+        const layout = measureTextElementRuns(
+          element,
+          element.autoResize ? Infinity : element.width,
+          renderConfig.renderEnvironment,
+        );
+        if (layout) {
+          const top = getShapeTextVerticalOffset(element, layout.height);
+          for (const line of layout.lines) {
+            const offset = getMathLineOffset(
+              line,
+              element.width,
+              element.textAlign,
+            );
+            for (const run of line.runs) {
+              const x = offset + run.x;
+              if (run.type === "math") {
+                appendMathRun(node, run, x, top + line.baseline, textColor);
+              } else {
+                appendText(
+                  run.text,
+                  x,
+                  top + line.baseline,
+                  "start",
+                  run.style,
+                );
+              }
+            }
+          }
+        } else {
+          const top = getShapeTextVerticalOffset(
+            element,
+            lineHeightPx * lines.length,
+          );
+          for (let i = 0; i < lines.length; i++) {
+            appendText(
+              lines[i],
+              horizontalOffset,
+              top + i * lineHeightPx + verticalOffset,
+              textAnchor,
+            );
+          }
         }
 
         const g = maybeWrapNodesInFrameClipPath(
@@ -869,7 +977,7 @@ export const renderSceneToSvg = (
   }
 
   // render elements
-  elements
+  orderFilledFramesForRender(elements)
     .filter((el) => !isIframeLikeElement(el))
     .forEach((element) => {
       if (!element.isDeleted) {

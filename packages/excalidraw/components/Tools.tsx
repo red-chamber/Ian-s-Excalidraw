@@ -30,10 +30,13 @@ import {
   frameToolIcon,
   EmbedIcon,
   stickyNoteToolIcon,
+  MagicIcon,
+  mermaidLogoIcon,
 } from "./icons";
 
 import { isToolButtonDisabled } from "./toolButtons";
 
+import type { CustomizableToolbarTool } from "../toolbarPreferences";
 import type {
   AppClassProperties,
   AppState,
@@ -64,9 +67,8 @@ const defineTools = <T extends Record<string, ToolConfig>>(tools: T) =>
 
 /**
  * Tool data — the single source of truth for tool buttons, keyboard
- * shortcuts (`findShapeByKey`), and the command palette. Toolbar placement
- * is not defined here: toolbars compose the `*ToolButton` components below
- * manually, so entries without a toolbar slot (e.g. laser) are data-only.
+ * shortcuts (`findShapeByKey`), and the command palette. The toolbar layouts
+ * decide which tools get their own buttons and which go in More tools.
  */
 export const TOOLS = defineTools({
   hand: {
@@ -163,6 +165,16 @@ export const TOOLS = defineTools({
 
 export type ToolbarToolType = keyof typeof TOOLS;
 
+export const getToolbarToolLabel = (type: CustomizableToolbarTool) =>
+  t(type === "mermaid" ? "toolBar.mermaidToExcalidraw" : `toolBar.${type}`);
+
+export const getToolbarToolIcon = (type: CustomizableToolbarTool) =>
+  type === "mermaid"
+    ? mermaidLogoIcon
+    : type === "magicframe"
+    ? MagicIcon
+    : TOOLS[type].icon;
+
 /**
  * tools that, when activated while already active, switch back to the
  * previously active tool (see `setActiveTool`'s `toggle` option)
@@ -188,7 +200,7 @@ export const getToolShortcut = (type: ToolbarToolType) => {
   const { numericKey } = TOOLS[type];
   return letter && numericKey != null
     ? `${letter} ${t("helpDialog.or")} ${numericKey}`
-    : `${letter || numericKey}`;
+    : letter || numericKey;
 };
 
 export const findShapeByKey = (
@@ -259,11 +271,13 @@ type ToolButtonBehavior = {
  * tools), with pen detection on the first pen interaction.
  */
 const createToolButton = (
-  type: ToolbarToolType,
+  type: ToolbarToolType | "magicframe",
   behavior?: ToolButtonBehavior,
 ) => {
-  const config = TOOLS[type];
-  const shortcutType = behavior?.shortcutType ?? type;
+  const config: ToolConfig =
+    type === "magicframe" ? { icon: MagicIcon } : TOOLS[type];
+  const shortcutType =
+    behavior?.shortcutType ?? (type === "magicframe" ? undefined : type);
 
   const ToolButtonComponent = ({
     app,
@@ -272,7 +286,10 @@ const createToolButton = (
     hideShortcut,
   }: ToolButtonComponentProps) => {
     const label = capitalizeString(t(`toolBar.${type}`));
-    const shortcut = hideShortcut ? null : getToolShortcut(shortcutType);
+    const showShortcut =
+      !hideShortcut && !app.props.UIOptions.essentialShortcutsOnly;
+    const shortcut =
+      showShortcut && shortcutType ? getToolShortcut(shortcutType) : undefined;
 
     return (
       <IconButton
@@ -283,7 +300,7 @@ const createToolButton = (
         disabled={isToolButtonDisabled(app, type)}
         title={shortcut ? `${label} — ${shortcut}` : label}
         keyBindingLabel={
-          hideKeyBinding || hideShortcut
+          hideKeyBinding || !showShortcut || !shortcutType
             ? undefined
             : getToolLetter(shortcutType) || TOOLS[shortcutType].numericKey
         }
@@ -338,7 +355,11 @@ export const FrameToolButton = createToolButton("frame");
  */
 export const SelectionToolButton = createToolButton("selection", {
   onSelect: (app, { pointerType }) => {
-    if (app.state.activeTool.type === "selection" && pointerType !== null) {
+    if (
+      app.state.activeTool.type === "selection" &&
+      pointerType !== null &&
+      !app.state.toolbarHiddenTools.includes("lasso")
+    ) {
       // pointer-clicking the active selection tool switches to lasso;
       // keyboard/AT activation stays on selection
       app.setActiveTool({ type: "lasso" });
@@ -359,6 +380,51 @@ export const SelectionToolButton = createToolButton("selection", {
 export const LassoToolButton = createToolButton("lasso", {
   shortcutType: "selection",
 });
+
+const TOOL_BUTTONS = {
+  hand: HandToolButton,
+  selection: SelectionToolButton,
+  lasso: LassoToolButton,
+  rectangle: RectangleToolButton,
+  diamond: DiamondToolButton,
+  ellipse: EllipseToolButton,
+  arrow: ArrowToolButton,
+  line: LineToolButton,
+  freedraw: FreedrawToolButton,
+  autoshape: createToolButton("autoshape"),
+  text: TextToolButton,
+  stickynote: StickyNoteToolButton,
+  eraser: EraserToolButton,
+  image: ImageToolButton,
+  frame: FrameToolButton,
+  embeddable: createToolButton("embeddable"),
+  laser: createToolButton("laser"),
+  bucketfill: createToolButton("bucketfill"),
+  magicframe: createToolButton("magicframe", {
+    onSelect: (app) => app.onMagicframeToolSelect(),
+  }),
+};
+
+export const ToolbarToolButton = ({
+  type,
+  ...props
+}: ToolButtonComponentProps & { type: CustomizableToolbarTool }) => {
+  if (type === "mermaid") {
+    const label = getToolbarToolLabel(type);
+    return (
+      <IconButton
+        type="button"
+        icon={mermaidLogoIcon}
+        title={label}
+        aria-label={label}
+        data-testid="toolbar-mermaid"
+        onClick={() => props.app.setOpenDialog({ name: "ttd", tab: "mermaid" })}
+      />
+    );
+  }
+  const ToolButton = TOOL_BUTTONS[type];
+  return <ToolButton {...props} />;
+};
 
 /**
  * The selection ⇄ lasso popover used in compact (tablet) and mobile
@@ -387,19 +453,26 @@ export const SelectionToolPopover = ({
       title: capitalizeString(t("toolBar.lasso")),
     },
   ] as const;
+  const options = SELECTION_TOOLS.filter(
+    ({ type }) => !app.state.toolbarHiddenTools.includes(type),
+  );
 
   const displayedOption =
-    SELECTION_TOOLS.find(
+    options.find(
       (tool) => tool.type === app.state.preferredSelectionTool.type,
-    ) || SELECTION_TOOLS[0];
+    ) || options[0];
+  if (!displayedOption) {
+    return null;
+  }
 
   return (
     <ToolPopover
       app={app}
-      options={SELECTION_TOOLS}
+      options={options}
       activeTool={activeTool}
-      defaultOption={app.state.preferredSelectionTool.type}
-      data-testid="toolbar-selection"
+      data-testid={`toolbar-${
+        options.length > 1 ? "selection" : displayedOption.type
+      }`}
       onToolChange={(type: string) => {
         if (type === "selection" || type === "lasso") {
           app.setActiveTool({ type });
@@ -449,17 +522,23 @@ export const FreedrawToolPopover = ({
     }
   }, [activeTool.type]);
 
+  const options = DRAWING_TOOLS.filter(
+    ({ type }) => !app.state.toolbarHiddenTools.includes(type),
+  );
   const displayedOption =
-    DRAWING_TOOLS.find((tool) => tool.type === lastDrawingTool) ||
-    DRAWING_TOOLS[0];
+    options.find((tool) => tool.type === lastDrawingTool) || options[0];
+  if (!displayedOption) {
+    return null;
+  }
 
   return (
     <ToolPopover
       app={app}
-      options={DRAWING_TOOLS}
+      options={options}
       activeTool={activeTool}
-      defaultOption={lastDrawingTool}
-      data-testid="toolbar-freedraw"
+      data-testid={`toolbar-${
+        options.length > 1 ? "freedraw" : displayedOption.type
+      }`}
       onToolChange={(type: string) => {
         if (type === "freedraw" || type === "autoshape") {
           setLastDrawingTool(type);

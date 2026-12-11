@@ -23,8 +23,6 @@ interface TTDDialogOutputProps {
   onRetryLoad?: () => void;
   hideErrorDetails?: boolean;
   sourceText?: string;
-  autoFixAvailable?: boolean;
-  onApplyAutoFix?: () => void;
 }
 
 export const TTDDialogOutput = ({
@@ -35,8 +33,6 @@ export const TTDDialogOutput = ({
   onRetryLoad,
   hideErrorDetails,
   sourceText,
-  autoFixAvailable,
-  onApplyAutoFix,
 }: TTDDialogOutputProps) => {
   const app = useApp();
   const loadFailed = loadStatus === "error";
@@ -53,8 +49,6 @@ export const TTDDialogOutput = ({
     parseError && !hideErrorDetails
       ? getMermaidSyntaxErrorGuidance(parseError.message, sourceText)
       : null;
-  const showAutoFixButton =
-    !!autoFixAvailable && !!onApplyAutoFix && !hideErrorDetails;
 
   const errorMessageLines = errorMessage?.split(/\r?\n/) ?? [];
 
@@ -104,18 +98,6 @@ export const TTDDialogOutput = ({
                 </span>
               ))}
             </div>
-            {!hideErrorDetails && (
-              <div className="ttd-dialog-output-error-autofix-slot">
-                {showAutoFixButton ? (
-                  <Button
-                    className="ttd-dialog-panel-button ttd-dialog-output-error-autofix"
-                    onSelect={onApplyAutoFix}
-                  >
-                    {t("mermaid.autoFixAvailable")}
-                  </Button>
-                ) : null}
-              </div>
-            )}
           </div>
         </div>
       )}

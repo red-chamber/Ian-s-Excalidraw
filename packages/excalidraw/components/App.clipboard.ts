@@ -24,6 +24,8 @@ import {
   measureText,
   newElementWith,
   newTextElement,
+  newElement,
+  getShapeTextLayout,
   normalizeText,
   wrapText,
 } from "@excalidraw/element";
@@ -88,7 +90,10 @@ export class AppClipboard {
   // Copy/paste
 
   public onCut = withBatchedUpdates((event: ClipboardEvent) => {
-    if (!this.app.isInteractionEnabled()) {
+    if (
+      !this.app.isInteractionEnabled() ||
+      !this.app.actionManager.isActionConfigured(actionCut.name)
+    ) {
       return;
     }
     const isExcalidrawActive = this.dependencies
@@ -103,7 +108,11 @@ export class AppClipboard {
   });
 
   public onCopy = withBatchedUpdates((event: ClipboardEvent) => {
-    if (!this.app.isInteractionEnabled()) {
+    if (
+      !this.app.isInteractionEnabled() ||
+      (!this.app.props.UIOptions.essentialShortcutsOnly &&
+        !this.app.actionManager.isActionConfigured(actionCopy.name))
+    ) {
       return;
     }
     const isExcalidrawActive = this.dependencies
@@ -476,6 +485,58 @@ export class AppClipboard {
     const lineHeight = getLineHeight(textElementProps.fontFamily);
 
     const originalText = normalizeText(text).trim();
+    if (this.app.props.UIOptions.shapeTextOnly) {
+      if (!originalText) {
+        return;
+      }
+      const { scene, renderEnvironment } = this.app;
+      const maxWidth = Math.max(
+        40,
+        this.app.text.getMaxTextWidth(this.app.text.getTextViewportOffsets()),
+      );
+      const wrapped = wrapText(
+        originalText,
+        fontString,
+        maxWidth,
+        renderEnvironment,
+      );
+      const metrics = measureText(
+        wrapped,
+        fontString,
+        lineHeight,
+        renderEnvironment,
+      );
+      const width = Math.max(60, metrics.width / 0.9 + 4);
+      const height = Math.max(44, metrics.height / 0.9 + 4);
+      const frame = this.app.getTopLayerFrameAtSceneCoords({ x, y });
+      const container = newElement({
+        type: "rectangle",
+        ...textElementProps,
+        x: x - width / 2,
+        y: y - height / 2,
+        width,
+        height,
+        frameId: frame?.id ?? null,
+      });
+      this.app.insertNewElement(container);
+      const label = this.app.text.ensureShapeTextBox(container);
+      if (label?.shapeTextBox) {
+        scene.mutateElement(label, {
+          originalText,
+          ...getShapeTextLayout(
+            container,
+            label,
+            label.shapeTextBox,
+            originalText,
+            renderEnvironment,
+          ),
+        });
+        this.app.fonts.repairTextOnFontLoad([label]);
+      }
+      this.app.store.scheduleCapture();
+      this.app.selection.select(container);
+      return;
+    }
     // a phone shows no toast, to have a text the other way from
     const isPhone = this.app.editorInterface.formFactor === "phone";
     // as last chosen from the toast after a paste (kept by the host, with

@@ -23,4 +23,9 @@ describe("getToolbarFoldCount", () => {
     expect(count(514 - 9 * 38)).toBe(TOOLBAR_FOLD_ORDER.length);
     expect(count(10)).toBe(TOOLBAR_FOLD_ORDER.length);
   });
+
+  it("caps automatic folding at the number of tools left on the toolbar", () => {
+    expect(getToolbarFoldCount(514, 38, 10, 2)).toBe(2);
+    expect(getToolbarFoldCount(514, 38, 10, 0)).toBe(0);
+  });
 });

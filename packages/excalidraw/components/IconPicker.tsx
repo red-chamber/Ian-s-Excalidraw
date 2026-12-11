@@ -8,7 +8,7 @@ import { atom, useAtom } from "../editor-jotai";
 import { getLanguage, t } from "../i18n";
 
 import Collapsible from "./Stats/Collapsible";
-import { useExcalidrawContainer } from "./App.context";
+import { useAppProps, useExcalidrawContainer } from "./App.context";
 
 import "./IconPicker.scss";
 
@@ -80,6 +80,7 @@ function Picker<T>({
   onClose: () => void;
 }) {
   const { container } = useExcalidrawContainer();
+  const { essentialShortcutsOnly } = useAppProps().UIOptions;
   const [showMoreOptions, setShowMoreOptions] = useAtom(moreOptionsAtom);
   const allSections = [...visibleSections, ...hiddenSections];
   const allOptions = flattenOptions(allSections);
@@ -93,7 +94,11 @@ function Picker<T>({
       (option) => option.keyBinding === event.key.toLowerCase(),
     );
 
-    if (!(event.metaKey || event.altKey || event.ctrlKey) && pressedOption) {
+    if (
+      !essentialShortcutsOnly &&
+      !(event.metaKey || event.altKey || event.ctrlKey) &&
+      pressedOption
+    ) {
       // Keybinding navigation
       onChange(pressedOption.value);
 
@@ -207,12 +212,16 @@ function Picker<T>({
               onChange(option.value);
             }}
             title={
-              option.keyBinding
+              !essentialShortcutsOnly && option.keyBinding
                 ? `${option.text} — ${option.keyBinding.toUpperCase()}`
                 : option.text
             }
             aria-label={option.text || "none"}
-            aria-keyshortcuts={option.keyBinding || undefined}
+            aria-keyshortcuts={
+              essentialShortcutsOnly
+                ? undefined
+                : option.keyBinding || undefined
+            }
             key={option.text}
             ref={(ref) => {
               if (value === option.value) {
@@ -224,7 +233,7 @@ function Picker<T>({
             }}
           >
             {option.icon}
-            {option.keyBinding && (
+            {!essentialShortcutsOnly && option.keyBinding && (
               <span className="picker-keybinding">{option.keyBinding}</span>
             )}
           </button>

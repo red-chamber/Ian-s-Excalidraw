@@ -1,6 +1,7 @@
 import { CODES, KEYS } from "@excalidraw/common";
 
 import { CaptureUpdateAction } from "@excalidraw/history";
+import { snapExistingElbowBindingsToEdges } from "@excalidraw/element";
 
 import { magnetIcon } from "../components/icons";
 
@@ -15,14 +16,23 @@ export const actionToggleObjectsSnapMode = register({
     category: "canvas",
     predicate: (appState) => !appState.objectsSnapModeEnabled,
   },
-  perform(elements, appState) {
+  perform(elements, appState, _, app) {
+    const objectsSnapModeEnabled = !this.checked!(appState);
+    const nextElements =
+      objectsSnapModeEnabled && app.props.UIOptions.shapeTextOnly
+        ? snapExistingElbowBindingsToEdges(elements, appState.zoom)
+        : elements;
     return {
+      elements: nextElements === elements ? undefined : nextElements,
       appState: {
         ...appState,
-        objectsSnapModeEnabled: !this.checked!(appState),
-        gridModeEnabled: false,
+        objectsSnapModeEnabled,
+        ...(objectsSnapModeEnabled && { gridSnapEnabled: false }),
       },
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+      captureUpdate:
+        nextElements === elements
+          ? CaptureUpdateAction.EVENTUALLY
+          : CaptureUpdateAction.IMMEDIATELY,
     };
   },
   checked: (appState) => appState.objectsSnapModeEnabled,

@@ -16,6 +16,7 @@ export {
   actionChangeSloppiness,
   actionChangeFreedrawMode,
   actionChangeOpacity,
+  actionChangeBackgroundOpacity,
   actionChangeFontSize,
   actionChangeFontFamily,
   actionChangeTextAlign,
@@ -77,7 +78,10 @@ export {
   copyText,
 } from "./actionClipboard";
 
-export { actionToggleGridMode } from "./actionToggleGridMode";
+export {
+  actionToggleGridMode,
+  actionToggleGridSnap,
+} from "./actionToggleGridMode";
 export { actionToggleZenMode } from "./actionToggleZenMode";
 export { actionToggleObjectsSnapMode } from "./actionToggleObjectsSnapMode";
 export { actionToggleArrowBinding } from "./actionToggleArrowBinding";

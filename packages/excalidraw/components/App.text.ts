@@ -52,12 +52,15 @@ import {
   makeNextSelectedElementIds,
   newElementWith,
   newTextElement,
+  fitShapeTextBox,
+  getShapeTextLayout,
+  isShapeTextContainer,
   refreshTextDimensions,
   transformElements,
   updateBoundElements,
 } from "@excalidraw/element";
 
-import type { ArrowEndpoint } from "@excalidraw/element";
+import type { ArrowEndpoint, TextStyleRange } from "@excalidraw/element";
 import type {
   ExcalidrawElement,
   ExcalidrawTextContainer,
@@ -76,6 +79,7 @@ import {
 import { scrollBoundsIntoView } from "../viewport";
 import { textWysiwyg } from "../wysiwyg/textWysiwyg";
 
+import { ELEMENT_SELECTION_SIDEBAR } from "../elementSelectionMode";
 import type App from "./App";
 import type { AppState, Offsets, ViewportUIName } from "../types";
 
@@ -149,6 +153,7 @@ export class AppText {
    * selected.
    */
   public getTextSidePanels = (): ViewportUIName[] =>
+    !this.app.props.UIOptions.shapeTextOnly &&
     this.dependencies.getStylesPanelMode() === "full" &&
     this.app.isDefaultUIEnabled() &&
     !this.app.state.zenModeEnabled
@@ -226,7 +231,11 @@ export class AppText {
   ) {
     const elementsMap = this.app.scene.getElementsMapIncludingDeleted();
 
-    const updateElement = (nextOriginalText: string, isDeleted: boolean) => {
+    const updateElement = (
+      nextOriginalText: string,
+      isDeleted: boolean,
+      styles: readonly TextStyleRange[],
+    ) => {
       const latestTextElement =
         this.app.scene.getElement<ExcalidrawTextElement>(element.id);
 
@@ -239,12 +248,32 @@ export class AppText {
         return;
       }
 
+      const textStyles =
+        styles.length || latestTextElement.textStyles ? styles : undefined;
+      const styledElement =
+        textStyles === latestTextElement.textStyles
+          ? latestTextElement
+          : { ...latestTextElement, textStyles };
       const container = getContainerElement(latestTextElement, elementsMap);
+      if (latestTextElement.shapeTextBox && isShapeTextContainer(container)) {
+        this.app.scene.mutateElement(latestTextElement, {
+          originalText: nextOriginalText,
+          textStyles,
+          ...getShapeTextLayout(
+            container,
+            styledElement,
+            latestTextElement.shapeTextBox,
+            nextOriginalText,
+            this.app.renderEnvironment,
+          ),
+        });
+        return;
+      }
       const stickyContainer =
         container && isStickyNoteElement(container) ? container : null;
       // sticky notes: the fit owns both the label and the note geometry
       const stickyLayout = stickyContainer
-        ? getStickyNoteLayout(stickyContainer, latestTextElement, {
+        ? getStickyNoteLayout(stickyContainer, styledElement, {
             originalText: nextOriginalText,
             renderEnvironment: this.app.renderEnvironment,
           })
@@ -269,11 +298,12 @@ export class AppText {
           if (_element.id === latestTextElement.id && isTextElement(_element)) {
             return newElementWith(_element, {
               originalText: nextOriginalText,
+              textStyles,
               isDeleted: isDeleted ?? _element.isDeleted,
               ...(stickyLayout?.text ??
                 // returns (wrapped) text and new dimensions
                 refreshTextDimensions(
-                  _element,
+                  styledElement,
                   getContainerElement(_element, elementsMap),
                   elementsMap,
                   nextOriginalText,
@@ -340,85 +370,87 @@ export class AppText {
           viewportY - this.app.state.offsetTop,
         ];
       },
-      onChange: withBatchedUpdates((nextOriginalText) => {
-        updateElement(nextOriginalText, false);
+      onChange: withBatchedUpdates(({ nextOriginalText, textStyles }) => {
+        updateElement(nextOriginalText, false, textStyles);
         if (isNonDeletedElement(element)) {
           updateBoundElements(element, this.app.scene, {
             renderEnvironment: this.app.renderEnvironment,
           });
         }
       }),
-      onSubmit: withBatchedUpdates(({ viaKeyboard, nextOriginalText }) => {
-        this.textWysiwygSubmitHandler = null;
+      onSubmit: withBatchedUpdates(
+        ({ viaKeyboard, nextOriginalText, textStyles }) => {
+          this.textWysiwygSubmitHandler = null;
 
-        const isDeleted = !nextOriginalText.trim();
-        updateElement(nextOriginalText, isDeleted);
+          const isDeleted = !element.shapeTextBox && !nextOriginalText.trim();
+          updateElement(nextOriginalText, isDeleted, textStyles);
 
-        // keyboard-submit keeps focus on the edited object. For bound text, keep
-        // the container selected even if the text becomes empty and is deleted.
-        // The autoshape tool stays active through the editing session and never
-        // selects anything — don't fight the finalize action's selection reset.
-        const elementIdToSelect =
-          viaKeyboard &&
-          !this.app.isToolLocked() &&
-          this.app.state.activeTool.type !== "autoshape"
-            ? element.containerId || (!isDeleted ? element.id : null)
-            : null;
+          // keyboard-submit keeps focus on the edited object. For bound text, keep
+          // the container selected even if the text becomes empty and is deleted.
+          // The autoshape tool stays active through the editing session and never
+          // selects anything — don't fight the finalize action's selection reset.
+          const elementIdToSelect =
+            viaKeyboard &&
+            !this.app.isToolLocked() &&
+            this.app.state.activeTool.type !== "autoshape"
+              ? element.containerId || (!isDeleted ? element.id : null)
+              : null;
 
-        if (elementIdToSelect) {
-          // needed to ensure state is updated before "finalize" action
-          // that's invoked on keyboard-submit as well
-          // TODO either move this into finalize as well, or handle all state
-          // updates in one place, skipping finalize action
+          if (elementIdToSelect) {
+            // needed to ensure state is updated before "finalize" action
+            // that's invoked on keyboard-submit as well
+            // TODO either move this into finalize as well, or handle all state
+            // updates in one place, skipping finalize action
+            flushSync(() => {
+              this.app.setState((prevState) => ({
+                selectedElementIds: makeNextSelectedElementIds(
+                  {
+                    ...prevState.selectedElementIds,
+                    [elementIdToSelect]: true,
+                  },
+                  prevState,
+                ),
+              }));
+            });
+          }
+
+          if (isDeleted) {
+            fixBindingsAfterDeletion(this.app.scene.getNonDeletedElements(), [
+              element,
+            ]);
+          }
+
+          if (!isDeleted || isExistingElement) {
+            this.app.store.scheduleCapture();
+          }
+
+          if (!isDeleted) {
+            // measured just now - in the fallback font, if a font face for what
+            // got typed is still on its way
+            this.app.fonts.repairTextOnFontLoad([element], {
+              keepLineHeight: true,
+            });
+          }
+
           flushSync(() => {
-            this.app.setState((prevState) => ({
-              selectedElementIds: makeNextSelectedElementIds(
-                {
-                  ...prevState.selectedElementIds,
-                  [elementIdToSelect]: true,
-                },
-                prevState,
-              ),
-            }));
+            this.app.setState({
+              newElement: null,
+              editingTextElement: null,
+            });
           });
-        }
 
-        if (isDeleted) {
-          fixBindingsAfterDeletion(this.app.scene.getNonDeletedElements(), [
-            element,
-          ]);
-        }
+          // tools that survive the submit (locked, or autoshape's
+          // double-click-to-type flow) need their cursor back
+          if (
+            this.app.isToolLocked() ||
+            this.app.state.activeTool.type === "autoshape"
+          ) {
+            this.app.cursor.applyForTool();
+          }
 
-        if (!isDeleted || isExistingElement) {
-          this.app.store.scheduleCapture();
-        }
-
-        if (!isDeleted) {
-          // measured just now - in the fallback font, if a font face for what
-          // got typed is still on its way
-          this.app.fonts.repairTextOnFontLoad([element], {
-            keepLineHeight: true,
-          });
-        }
-
-        flushSync(() => {
-          this.app.setState({
-            newElement: null,
-            editingTextElement: null,
-          });
-        });
-
-        // tools that survive the submit (locked, or autoshape's
-        // double-click-to-type flow) need their cursor back
-        if (
-          this.app.isToolLocked() ||
-          this.app.state.activeTool.type === "autoshape"
-        ) {
-          this.app.cursor.applyForTool();
-        }
-
-        this.app.focusContainer();
-      }),
+          this.app.focusContainer();
+        },
+      ),
       element,
       excalidrawContainer: this.dependencies.getContainer(),
       app: this.app,
@@ -451,8 +483,60 @@ export class AppText {
 
     // do an initial update to re-initialize element position since we were
     // modifying element's x/y for sake of editor (case: syncing to remote)
-    updateElement(element.originalText, false);
+    updateElement(element.originalText, false, element.textStyles ?? []);
   }
+
+  public ensureShapeTextBox = (container: ExcalidrawElement) => {
+    if (
+      !this.app.props.UIOptions.shapeTextOnly ||
+      !isShapeTextContainer(container)
+    ) {
+      return null;
+    }
+    const { scene, state, renderEnvironment } = this.app;
+    const existing = getBoundTextElement(
+      container,
+      scene.getNonDeletedElementsMap(),
+    );
+    if (existing) {
+      return existing;
+    }
+    const text = newTextElement({
+      x: container.x,
+      y: container.y,
+      text: "",
+      fontSize: state.currentItemFontSize,
+      fontFamily: state.currentItemFontFamily,
+      textAlign: "center",
+      verticalAlign: VERTICAL_ALIGN.MIDDLE,
+      strokeColor: state.currentItemStrokeColor,
+      containerId: container.id,
+      groupIds: container.groupIds,
+      frameId: container.frameId,
+      renderEnvironment,
+    });
+    const label = newElementWith(
+      text,
+      getShapeTextLayout(
+        container,
+        text,
+        fitShapeTextBox(container),
+        "",
+        renderEnvironment,
+      ),
+    );
+    scene.mutateElement(container, {
+      boundElements: [
+        ...(container.boundElements ?? []),
+        { id: label.id, type: "text" },
+      ],
+    });
+    scene.insertElementsAtIndex(
+      [label],
+      scene.getElementIndex(container.id) + 1,
+    );
+    return label;
+  };
 
   private getSelectedTextElement(
     container?: ExcalidrawTextContainer | null,
@@ -509,7 +593,11 @@ export class AppText {
       sceneCoords.y,
     );
 
-    if (!textElement || hitTextElement?.id !== textElement.id) {
+    if (
+      !textElement ||
+      textElement.shapeTextBox ||
+      hitTextElement?.id !== textElement.id
+    ) {
       return undefined;
     }
 
@@ -933,6 +1021,34 @@ export class AppText {
      */
     textElement?: NonDeleted<ExcalidrawTextElement> | null;
   }) => {
+    if (this.app.state.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR) {
+      return;
+    }
+    if (this.app.props.UIOptions.shapeTextOnly) {
+      if (container?.locked || textElement?.locked) {
+        return;
+      }
+      if (container && isShapeTextContainer(container)) {
+        textElement = this.ensureShapeTextBox(container);
+      } else if (!textElement) {
+        textElement =
+          this.getSelectedTextElement(container) ??
+          this.getTextElementAtPosition(sceneX, sceneY);
+      }
+      if (
+        textElement &&
+        (textElement.locked ||
+          getContainerElement(
+            textElement,
+            this.app.scene.getNonDeletedElementsMap(),
+          )?.locked)
+      ) {
+        return;
+      }
+      if (!textElement && !isStickyNoteElement(container)) {
+        return;
+      }
+    }
     let shouldBindToContainer = false;
 
     // Resolved here rather than by the caller so that the stroke width the

@@ -18,6 +18,7 @@ import type { Scene } from "@excalidraw/element";
 import { useApp, useExcalidrawSetAppState } from "../App.context";
 import { InlineIcon } from "../InlineIcon";
 import { hideTooltip, showTooltip } from "../Tooltip";
+import { chevronDownIcon } from "../icons";
 
 import { SMALLEST_DELTA } from "./utils";
 
@@ -77,6 +78,11 @@ interface StatsDragInputProps<
   onLabelClick?: () => void;
   /** shown when the label (or icon) is hovered */
   tooltip?: string;
+  stepper?: {
+    increaseLabel: string;
+    decreaseLabel: string;
+    onStep: (step: 1 | -1) => void;
+  };
 }
 
 const StatsDragInput = <
@@ -99,6 +105,7 @@ const StatsDragInput = <
   tooltip,
   sensitivity = 1,
   dragFinishedCallback,
+  stepper,
 }: StatsDragInputProps<T, E>) => {
   const app = useApp();
   const ownerDocument = app.ownerDocument;
@@ -244,7 +251,9 @@ const StatsDragInput = <
 
   return (
     <div
-      className={clsx("drag-input-container", !editable && "disabled")}
+      className={clsx("drag-input-container", {
+        "drag-input-container--stepper": stepper,
+      })}
       data-testid={label}
     >
       <div
@@ -392,6 +401,7 @@ const StatsDragInput = <
       <div className="drag-input-field">
         <input
           className="drag-input"
+          aria-label={typeof label === "string" ? label : undefined}
           autoComplete="off"
           spellCheck="false"
           onKeyDown={(event) => {
@@ -439,6 +449,26 @@ const StatsDragInput = <
           </div>
         )}
       </div>
+      {stepper && (
+        <div className="drag-input-stepper">
+          <button
+            type="button"
+            aria-label={stepper.increaseLabel}
+            title={stepper.increaseLabel}
+            onClick={() => stepper.onStep(1)}
+          >
+            {chevronDownIcon}
+          </button>
+          <button
+            type="button"
+            aria-label={stepper.decreaseLabel}
+            title={stepper.decreaseLabel}
+            onClick={() => stepper.onStep(-1)}
+          >
+            {chevronDownIcon}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

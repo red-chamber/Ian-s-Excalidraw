@@ -12,7 +12,9 @@ performance.mark("excalidraw:app-start");
 window.__EXCALIDRAW_SHA__ = import.meta.env.VITE_APP_GIT_SHA;
 const rootElement = document.getElementById("root")!;
 const root = createRoot(rootElement);
-registerSW();
+if (import.meta.env.MODE !== "desktop") {
+  registerSW();
+}
 root.render(
   <StrictMode>
     <ExcalidrawApp />

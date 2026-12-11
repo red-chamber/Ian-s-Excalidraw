@@ -1,4 +1,17 @@
 import {
+  getContainerElement,
+  getShapeTextLayout,
+  fitShapeTextBox,
+  hitElementItself,
+  isSelectedViaGroup,
+  isShapeTextContainer,
+  isTextElement,
+  newElementWith,
+} from "@excalidraw/element";
+import { CaptureUpdateAction } from "@excalidraw/history";
+import { pointFrom } from "@excalidraw/math";
+
+import {
   POINTER_BUTTON,
   TOUCH_CTX_MENU_TIMEOUT,
   viewportCoordsToSceneCoords,
@@ -49,6 +62,7 @@ import {
 } from "../actions";
 import { actionWrapTextInContainer } from "../actions/actionBoundText";
 import { actionPaste } from "../actions/actionClipboard";
+import { editFormulaAction } from "../actions/actionEditFormula";
 import { actionCopyElementLink } from "../actions/actionElementLink";
 import { actionUnlockAllElements } from "../actions/actionElementLock";
 import {
@@ -59,9 +73,13 @@ import {
 import { actionTextAutoResize } from "../actions/actionTextAutoResize";
 import { actionToggleViewMode } from "../actions/actionToggleViewMode";
 import { trackEvent } from "../analytics";
+import { getEditableFormula } from "../data/formula";
 
 import { ContextMenu, CONTEXT_MENU_SEPARATOR } from "./ContextMenu";
-import { arrangeIcon } from "./icons";
+import { arrangeIcon, pencilIcon } from "./icons";
+import { getContextProperties } from "./ContextMenuProperties";
+
+import type { NonDeletedExcalidrawElement } from "@excalidraw/element/types";
 
 import type App from "./App";
 import type { ContextMenuItems } from "./ContextMenu";
@@ -95,7 +113,7 @@ export class AppContextMenu {
     // when it comes with the press (macOS and Linux fire it on mousedown,
     // and the session opens the menu on release if no drag follows), nor
     // when it follows a release that was a drag
-    if (this.app.pan.consumesContextMenuEvent()) {
+    if (this.app.pan.consumesContextMenuEvent(event.button)) {
       return;
     }
     this.open({
@@ -138,12 +156,43 @@ export class AppContextMenu {
     }
 
     const { x, y } = viewportCoordsToSceneCoords(pointer, this.app.state);
-    const element = this.app.getElementAtPosition(x, y, {
-      preferSelected: true,
-      includeLockedElements: true,
+    const allHitElements = this.app
+      .getElementsAtPosition(x, y, {
+        includeLockedElements: true,
+        includeBoundTextElement: this.app.props.UIOptions.shapeTextOnly,
+      })
+      .filter(
+        (candidate) =>
+          !isTextElement(candidate) ||
+          !candidate.shapeTextBox ||
+          hitElementItself({
+            point: pointFrom(x, y),
+            element: candidate,
+            threshold: 0,
+            elementsMap: this.app.scene.getNonDeletedElementsMap(),
+          }),
+      );
+    const hitElement = this.app.getElementAtPosition(x, y, {
+      preferSelected: !this.app.props.UIOptions.shapeTextOnly,
+      allHitElements,
     });
+    // The selection can be a whole card. Edit the formula at the pointer,
+    // independently of the selection or the grouping of its card.
+    const formula = getEditableFormula(allHitElements.at(-1));
 
     const selectedElements = this.app.scene.getSelectedElements(this.app.state);
+    const { selectedElementIds } = this.app.state;
+    // The text inside a selected card still belongs to its multi-selection.
+    const element =
+      this.app.props.UIOptions.shapeTextOnly &&
+      selectedElements.length > 1 &&
+      isTextElement(hitElement) &&
+      !selectedElementIds[hitElement.id] &&
+      hitElement.containerId &&
+      selectedElementIds[hitElement.containerId]
+        ? this.app.scene.getNonDeletedElement(hitElement.containerId) ??
+          hitElement
+        : hitElement;
     const isHittingCommonBoundBox =
       this.app.selection.isHittingCommonBoundingBoxOfSelectedElements(
         { x, y },
@@ -160,9 +209,21 @@ export class AppContextMenu {
 
     trackEvent("contextMenu", "openContextMenu", type);
 
-    if (element && !this.app.state.selectedElementIds[element.id]) {
+    if (
+      element &&
+      (!this.app.state.selectedElementIds[element.id] ||
+        (this.app.props.UIOptions.shapeTextOnly &&
+          isTextElement(element) &&
+          selectedElements.length > 1 &&
+          isSelectedViaGroup(this.app.state, element)))
+    ) {
       // (locked ones too, for the menu to offer unlocking them)
-      this.app.selection.select(element, { includeLocked: true });
+      this.app.selection.select(element, {
+        includeLocked: true,
+        deep: this.app.props.UIOptions.shapeTextOnly,
+        includeBoundText:
+          this.app.props.UIOptions.shapeTextOnly && isTextElement(element),
+      });
     }
     this.app.setState(
       {
@@ -170,7 +231,11 @@ export class AppContextMenu {
       },
       () => {
         this.app.setState({
-          contextMenu: { top, left, items: this.getItems(type) },
+          contextMenu: {
+            top,
+            left,
+            items: this.getItems(type, formula?.element.id, element),
+          },
         });
       },
     );
@@ -215,7 +280,11 @@ export class AppContextMenu {
     this.isLongPressInvalidated = true;
   };
 
-  private getItems = (type: "canvas" | "element"): ContextMenuItems => {
+  private getItems = (
+    type: "canvas" | "element",
+    formulaId?: string,
+    element?: NonDeletedExcalidrawElement | null,
+  ): ContextMenuItems => {
     const options: ContextMenuItems = [];
 
     options.push(actionCopyAsPng, actionCopyAsSvg);
@@ -265,7 +334,86 @@ export class AppContextMenu {
       return [actionCopy, ...options];
     }
 
+    const multipleSelected =
+      this.app.scene.getSelectedElements(this.app.state).length > 1;
+    if (
+      this.app.props.UIOptions.shapeTextOnly &&
+      !multipleSelected &&
+      element &&
+      isTextElement(element)
+    ) {
+      const container = getContainerElement(
+        element,
+        this.app.scene.getNonDeletedElementsMap(),
+      );
+      if (element.locked || container?.locked) {
+        return [copyText, !container?.locked && actionToggleElementLock];
+      }
+      return [
+        {
+          name: "editShapeText",
+          label: "labels.editShapeText",
+          icon: pencilIcon,
+          trackEvent: false,
+          perform: () => {
+            const current = this.app.scene.getNonDeletedElement(element.id);
+            if (isTextElement(current)) {
+              this.app.text.startTextEditing({
+                sceneX: current.x,
+                sceneY: current.y,
+                textElement: current,
+              });
+            }
+            return false;
+          },
+        },
+        element.shapeTextBox &&
+          isShapeTextContainer(container) && {
+            name: "fitShapeText",
+            label: "labels.fitShapeText",
+            trackEvent: false,
+            perform: (elements, _state, _data, app) => {
+              const current = app.scene.getNonDeletedElement(element.id);
+              const parent = isTextElement(current)
+                ? app.scene.getContainerElement(current)
+                : null;
+              if (
+                !isTextElement(current) ||
+                !isShapeTextContainer(parent) ||
+                parent.locked ||
+                current.locked
+              ) {
+                return false;
+              }
+              const layout = getShapeTextLayout(
+                parent,
+                current,
+                fitShapeTextBox(parent),
+                undefined,
+                app.renderEnvironment,
+              );
+              return {
+                elements: elements.map((el) =>
+                  el.id === current.id ? newElementWith(current, layout) : el,
+                ),
+                captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+              };
+            },
+          },
+        ...getContextProperties(this.app),
+        CONTEXT_MENU_SEPARATOR,
+        copyText,
+        element.shapeTextBox
+          ? !!element.originalText.trim() && {
+              ...actionDeleteSelected,
+              label: "labels.clearShapeText",
+            }
+          : actionDeleteSelected,
+      ];
+    }
+
     const zIndexActions: ContextMenuItems =
+      !this.app.props.UIOptions.shapeTextOnly &&
       this.app.editorInterface.formFactor === "desktop"
         ? [
             actionSendBackward,
@@ -275,7 +423,64 @@ export class AppContextMenu {
           ]
         : [];
 
+    const shapeTextOnly = this.app.props.UIOptions.shapeTextOnly;
+    if (shapeTextOnly) {
+      const editCommonProperties =
+        multipleSelected &&
+        !Object.values(this.app.state.selectedGroupIds).some(Boolean);
+      return [
+        formulaId ? editFormulaAction(formulaId) : null,
+        ...getContextProperties(this.app, editCommonProperties),
+        actionToggleCropEditor,
+        actionConvertToPieSlice,
+        actionToggleLinearEditor,
+        actionToggleElementLock,
+        {
+          name: "arrange",
+          label: "labels.arrange",
+          icon: arrangeIcon,
+          items: [
+            actionGroup,
+            actionUngroup,
+            actionWrapSelectionInFrame,
+            actionSelectAllElementsInFrame,
+            actionRemoveAllElementsFromFrame,
+            actionAlignLeft,
+            actionAlignHorizontallyCentered,
+            actionAlignRight,
+            actionAlignTop,
+            actionAlignVerticallyCentered,
+            actionAlignBottom,
+            distributeHorizontally,
+            distributeVertically,
+            actionFlipHorizontal,
+            actionFlipVertical,
+          ],
+        },
+        {
+          name: "copyAndExport",
+          label: "labels.copyAndExport",
+          items: [
+            actionCopy,
+            actionCut,
+            actionPaste,
+            actionCopyStyles,
+            actionPasteStyles,
+            actionCopyAsPng,
+            actionCopyAsSvg,
+            actionAddToLibrary,
+            actionCopyElementLink,
+          ],
+        },
+        actionLink,
+        actionDuplicateSelection,
+        CONTEXT_MENU_SEPARATOR,
+        actionDeleteSelected,
+      ];
+    }
+
     return [
+      formulaId ? editFormulaAction(formulaId) : null,
       CONTEXT_MENU_SEPARATOR,
       actionCut,
       actionCopy,

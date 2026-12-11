@@ -8,6 +8,7 @@ import {
   parseProviderFontFamily,
   createProviderFontFamily,
   isCustomFontFamily,
+  getLocalFontName,
   LOCAL_FONT_PROTOCOL,
 } from "@excalidraw/common";
 
@@ -598,6 +599,7 @@ export class Fonts {
     Promise.all(
       families
         .filter(isCustomFontFamily)
+        .filter((family) => !getLocalFontName(family))
         .map((family) => this.resolveAndRegisterCustomFamily(family, options)),
     );
 
@@ -629,7 +631,11 @@ export class Fonts {
     const resolvedFamilies: FontFamily[] = [];
 
     for (const family of families) {
-      if (isCustomFontFamily(family) && !this.registry.registered.has(family)) {
+      if (
+        isCustomFontFamily(family) &&
+        !getLocalFontName(family) &&
+        !this.registry.registered.has(family)
+      ) {
         unresolvedFamilies.push(family);
       } else {
         resolvedFamilies.push(family);
@@ -754,6 +760,7 @@ export class Fonts {
     for (const family of Fonts.getUniqueFamilies(elements)) {
       if (
         !isCustomFontFamily(family) ||
+        getLocalFontName(family) ||
         warnedUnresolvableFamilies.has(family) ||
         fonts.registry.hasCustomFamily(family)
       ) {
@@ -933,6 +940,10 @@ export class Fonts {
     charsPerFamily: Record<FontFamily, Set<string>>,
   ): Generator<Promise<void | readonly [number, string]>> {
     for (const [familyIndex, family] of families.entries()) {
+      if (getLocalFontName(family)) {
+        // The SVG can name an installed font without embedding its data.
+        continue;
+      }
       const { fontFaces, metadata } =
         this.registry.registered.get(family) ?? {};
 

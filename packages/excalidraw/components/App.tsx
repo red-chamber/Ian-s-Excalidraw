@@ -58,6 +58,7 @@ import {
   wrapEvent,
   updateObject,
   isTransparent,
+  memoize,
   muteFSAbortError,
   isTestEnv,
   isDevEnv,
@@ -102,6 +103,7 @@ import {
   LinearElementEditor,
   newElementWith,
   newFrameElement,
+  snapExistingElbowBindingsToEdges,
   newFreeDrawElement,
   newEmbeddableElement,
   newMagicFrameElement,
@@ -147,6 +149,10 @@ import {
   normalizeSVG,
   updateImageCache as _updateImageCache,
   getBoundTextElement,
+  moveShapeTextBox,
+  getShapeTextGeometry,
+  mergeLegacyShapeFills,
+  isShapeTextContainer,
   getContainerCenter,
   getColorUpdate,
   getStickyNoteMinSize,
@@ -162,6 +168,7 @@ import {
   getElementsInResizingFrame,
   getElementsInNewFrame,
   getContainingFrame,
+  orderFilledFramesForRender,
   elementOverlapsWithFrame,
   updateFrameMembershipOfSelectedElements,
   getFrameLikeTitle,
@@ -268,6 +275,7 @@ import {
 } from "../clipboard";
 
 import { exportCanvas, loadFromBlob } from "../data";
+import { hasMathSceneContent, prepareMathScene } from "../data/mathScene";
 import Library, { distributeLibraryItemsOnSquareGrid } from "../data/library";
 import { restoreAppState, restoreElements } from "../data/restore";
 import { getCenter, getDistance } from "../gesture";
@@ -276,6 +284,15 @@ import {
   getElementRenderOffsets,
 } from "../renderOverrides";
 import { defaultLang, getLanguage, languages, setLanguage, t } from "../i18n";
+import {
+  DEFAULT_COLOR_LIBRARY,
+  LIBRARY_BLACK,
+  canUseLibraryColor,
+  getFixedFrameTitleStyle,
+  importLibraryColors,
+  resolveLibraryColor,
+} from "../colorLibrary";
+import { isEssentialEditorKey } from "../keyboardPolicy";
 
 import {
   getScrollToContentState,
@@ -309,6 +326,7 @@ import { editorJotaiStore, type WritableAtom } from "../editor-jotai";
 import { ImageSceneDataError } from "../errors";
 import {
   getSnapLinesAtPointer,
+  getLinePointSnappedToOutline,
   isActiveToolNonLinearSnappable,
   snapNewElement,
   isSnappingEnabled,
@@ -316,6 +334,7 @@ import {
   getReferenceSnapPoints,
   SnapCache,
   isGridModeEnabled,
+  isGridSnapEnabled,
 } from "../snapping";
 import { Renderer } from "../scene/Renderer";
 import {
@@ -768,6 +787,18 @@ class App extends React.Component<AppProps, AppState> {
 
     this.state = {
       ...defaultAppState,
+      colorLibrary: props.UIOptions.libraryColorsOnly
+        ? DEFAULT_COLOR_LIBRARY
+        : null,
+      ...(props.UIOptions.libraryColorsOnly && {
+        currentItemStrokeColor: LIBRARY_BLACK,
+        currentItemStickynoteStrokeColor: LIBRARY_BLACK,
+      }),
+      currentItemFontFamily:
+        props.UIOptions.textFontFamily ?? defaultAppState.currentItemFontFamily,
+      frameRendering: props.UIOptions.shapeTextOnly
+        ? { ...defaultAppState.frameRendering, clip: false }
+        : defaultAppState.frameRendering,
       theme,
       exportWithDarkMode: theme === THEME.DARK,
       isLoading: true,
@@ -797,7 +828,15 @@ class App extends React.Component<AppProps, AppState> {
       () => this.scene.getElementsIncludingDeleted(),
       this,
     );
-    this.scene = new Scene();
+    this.scene = new Scene(null, {
+      fixedTextColor: props.UIOptions.libraryColorsOnly
+        ? LIBRARY_BLACK
+        : undefined,
+    });
+    this.scene.setTextFontFamily(
+      props.UIOptions.textFontFamily,
+      this.renderEnvironment,
+    );
 
     this.canvas = this.ownerDocument.createElement("canvas");
     this.rc = rough.canvas(this.canvas);
@@ -925,6 +964,9 @@ class App extends React.Component<AppProps, AppState> {
     tool: T,
     props: Pick<AppProps, "interaction" | "UIOptions"> = this.props,
   ): boolean => {
+    if (tool === "text" && props.UIOptions.shapeTextOnly) {
+      return false;
+    }
     if (
       props.UIOptions.tools?.[
         tool as Extract<T, keyof AppProps["UIOptions"]["tools"]>
@@ -1404,12 +1446,12 @@ class App extends React.Component<AppProps, AppState> {
   }
 
   /**
-   * Returns gridSize taking into account `gridModeEnabled`.
+   * Returns the grid size for drawing and moving elements.
    * If disabled, returns null.
    */
   public getEffectiveGridSize = () => {
     return (
-      isGridModeEnabled(this) ? this.state.gridSize : null
+      isGridSnapEnabled(this) ? this.state.gridSize : null
     ) as NullableGridSize;
   };
 
@@ -2124,6 +2166,19 @@ class App extends React.Component<AppProps, AppState> {
       let frameNameJSX;
 
       const frameName = getFrameLikeTitle(f);
+      const fixedTitle = getFixedFrameTitleStyle(f);
+      const fontSize = fixedTitle?.fontSize ?? FRAME_STYLE.nameFontSize;
+      const nameBackground = fixedTitle?.backgroundColor
+        ? resolveLibraryColor(
+            this.state.colorLibrary,
+            fixedTitle.backgroundColor,
+          )
+        : undefined;
+      const nameColor = fixedTitle?.color
+        ? resolveLibraryColor(this.state.colorLibrary, fixedTitle.color)
+        : isDarkTheme
+        ? FRAME_STYLE.nameColorDarkTheme
+        : FRAME_STYLE.nameColorLightTheme;
 
       if (f.id === this.state.editingFrame) {
         const frameNameInEdit = frameName;
@@ -2148,10 +2203,15 @@ class App extends React.Component<AppProps, AppState> {
               }
             }}
             style={{
-              background: applyDarkModeFilter(
-                this.state.viewBackgroundColor,
-                isDarkTheme,
-              ),
+              background:
+                nameBackground ??
+                applyDarkModeFilter(
+                  resolveLibraryColor(
+                    this.state.colorLibrary,
+                    this.state.viewBackgroundColor,
+                  ),
+                  isDarkTheme && !this.state.fixedViewBackgroundColor,
+                ),
               zIndex: 2,
               border: "none",
               display: "block",
@@ -2159,11 +2219,9 @@ class App extends React.Component<AppProps, AppState> {
               borderRadius: 4,
               boxShadow: "inset 0 0 0 1px var(--color-primary)",
               fontFamily: "Assistant",
-              fontSize: `${FRAME_STYLE.nameFontSize}px`,
+              fontSize: `${fontSize}px`,
               transform: `translate(-${FRAME_NAME_EDIT_PADDING}px, ${FRAME_NAME_EDIT_PADDING}px)`,
-              color: isDarkTheme
-                ? FRAME_STYLE.nameColorDarkTheme
-                : FRAME_STYLE.nameColorLightTheme,
+              color: nameColor,
               overflow: "hidden",
               maxWidth: `${
                 this.ownerDocument.body.clientWidth -
@@ -2203,11 +2261,16 @@ class App extends React.Component<AppProps, AppState> {
             }px`,
             left: `${x1 - this.state.offsetLeft}px`,
             zIndex: 2,
-            fontSize: FRAME_STYLE.nameFontSize,
-            color: isDarkTheme
-              ? FRAME_STYLE.nameColorDarkTheme
-              : FRAME_STYLE.nameColorLightTheme,
-            lineHeight: FRAME_STYLE.nameLineHeight,
+            fontSize,
+            color: nameColor,
+            lineHeight: fixedTitle ? 1 : FRAME_STYLE.nameLineHeight,
+            ...(fixedTitle &&
+              nameBackground &&
+              f.id !== this.state.editingFrame && {
+                backgroundColor: nameBackground,
+                padding: `${fixedTitle.paddingY}px ${fixedTitle.paddingX}px`,
+                borderRadius: fixedTitle.borderRadius,
+              }),
             width: "max-content",
             maxWidth:
               focusedSearchMatch?.id === f.id && focusedSearchMatch?.focus
@@ -2550,8 +2613,12 @@ class App extends React.Component<AppProps, AppState> {
                               renderEnvironment: this.renderEnvironment,
                               renderGrid: isGridModeEnabled(this),
                               renderLinks: this.isLinksEnabled(),
-                              canvasBackgroundColor:
+                              abbreviateText:
+                                this.props.UIOptions.shapeTextOnly,
+                              canvasBackgroundColor: resolveLibraryColor(
+                                this.state.colorLibrary,
                                 this.state.viewBackgroundColor,
+                              ),
                               embedsValidationStatus:
                                 this.embedsValidationStatus,
                               elementsPendingErasure:
@@ -2577,8 +2644,10 @@ class App extends React.Component<AppProps, AppState> {
                                 scale: this.ownerWindow.devicePixelRatio,
                                 renderEnvironment: this.renderEnvironment,
                                 renderGrid: false,
-                                canvasBackgroundColor:
+                                canvasBackgroundColor: resolveLibraryColor(
+                                  this.state.colorLibrary,
                                   this.state.viewBackgroundColor,
+                                ),
                                 embedsValidationStatus:
                                   this.embedsValidationStatus,
                                 elementsPendingErasure:
@@ -2963,6 +3032,9 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private openEyeDropper = ({ type }: { type: "stroke" | "background" }) => {
+    if (this.state.colorLibrary) {
+      return;
+    }
     this.host.setActiveEyeDropper({
       swapPreviewOnAlt: true,
       colorPickerType:
@@ -3048,7 +3120,20 @@ class App extends React.Component<AppProps, AppState> {
 
     let editingTextElement: AppState["editingTextElement"] | null = null;
     if (actionResult.elements) {
-      this.scene.replaceAllElements(actionResult.elements);
+      const appState = actionResult.appState;
+      const snapLoadedArrows =
+        this.props.UIOptions.shapeTextOnly &&
+        (actionResult.loadFonts ||
+          (this.state.isLoading && appState?.isLoading === false)) &&
+        (appState?.objectsSnapModeEnabled ?? this.state.objectsSnapModeEnabled);
+      this.scene.replaceAllElements(
+        snapLoadedArrows
+          ? snapExistingElbowBindingsToEdges(
+              actionResult.elements,
+              appState?.zoom ?? this.state.zoom,
+            )
+          : actionResult.elements,
+      );
       didUpdate = true;
     }
 
@@ -3103,10 +3188,40 @@ class App extends React.Component<AppProps, AppState> {
 
       this.setState((prevAppState) => {
         const actionAppState = actionResult.appState || {};
+        const colorLibrary =
+          prevAppState.colorLibrary &&
+          actionResult.loadFonts &&
+          actionResult.elements
+            ? importLibraryColors(
+                prevAppState.colorLibrary,
+                actionResult.elements,
+                [
+                  actionAppState.viewBackgroundColor ??
+                    prevAppState.viewBackgroundColor,
+                ],
+              )
+            : actionAppState.colorLibrary ?? prevAppState.colorLibrary;
+        const strokeColor =
+          actionAppState.currentItemStrokeColor ??
+          prevAppState.currentItemStrokeColor;
 
         return {
           ...prevAppState,
           ...actionAppState,
+          colorLibrary,
+          ...(colorLibrary && {
+            currentItemStrokeColor: canUseLibraryColor(
+              colorLibrary,
+              strokeColor,
+            )
+              ? strokeColor
+              : LIBRARY_BLACK,
+            currentItemStickynoteStrokeColor: LIBRARY_BLACK,
+          }),
+          currentItemFontFamily:
+            this.props.UIOptions.textFontFamily ??
+            actionAppState.currentItemFontFamily ??
+            prevAppState.currentItemFontFamily,
           // NOTE this will prevent opening context menu using an action
           // or programmatically from the host, so it will need to be
           // rewritten later
@@ -3474,8 +3589,18 @@ class App extends React.Component<AppProps, AppState> {
       this.scene.replaceAllElements([]);
       this.setState((state) => ({
         ...getDefaultAppState(this.ownerWindow),
+        ...(this.props.UIOptions.textFontFamily !== undefined
+          ? { currentItemFontFamily: this.props.UIOptions.textFontFamily }
+          : {}),
         isLoading: opts?.resetLoadingState ? false : state.isLoading,
         theme: this.state.theme,
+        colorLibrary: state.colorLibrary,
+        ...(state.colorLibrary && {
+          currentItemStrokeColor: LIBRARY_BLACK,
+          currentItemStickynoteStrokeColor: LIBRARY_BLACK,
+        }),
+        toolbarHiddenTools: state.toolbarHiddenTools,
+        toolbarPinnedTools: state.toolbarPinnedTools,
       }));
       this.resetStore();
       this.resetHistory();
@@ -3535,11 +3660,36 @@ class App extends React.Component<AppProps, AppState> {
         },
       };
     }
-    const restoredElements = restoreElements(initialData?.elements, null, {
+    const sourceElements = hasMathSceneContent(initialData?.elements)
+      ? await prepareMathScene(initialData?.elements).catch((error) => {
+          console.error(error);
+          return initialData?.elements;
+        })
+      : initialData?.elements;
+    const restoredElements = restoreElements(sourceElements, null, {
+      mergeShapeFills: this.props.UIOptions.shapeTextOnly,
       repairBindings: true,
       deleteInvisibleElements: true,
     });
     let restoredAppState = restoreAppState(initialData?.appState, null);
+    restoredAppState.colorLibrary = this.props.UIOptions.libraryColorsOnly
+      ? importLibraryColors(
+          restoredAppState.colorLibrary ?? DEFAULT_COLOR_LIBRARY,
+          restoredElements,
+          [
+            restoredAppState.viewBackgroundColor,
+            ...Object.values(restoredAppState.colorTopPicks).flatMap(
+              (colors) => colors ?? [],
+            ),
+          ],
+        )
+      : null;
+    if (this.props.UIOptions.shapeTextOnly) {
+      restoredAppState.frameRendering = {
+        ...restoredAppState.frameRendering,
+        clip: false,
+      };
+    }
     if (initialData?.appState?.exportScale == null) {
       // the default follows the editor's window (e.g. a pop-out on another
       // display), which `restoreAppState` doesn't know about
@@ -3564,12 +3714,14 @@ class App extends React.Component<AppProps, AppState> {
       // with a library install link, which should auto-open the library)
       openSidebar: restoredAppState?.openSidebar || this.state.openSidebar,
       activeTool:
+        !this.isToolSupported(activeTool.type) ||
         activeTool.type === "image" ||
         activeTool.type === "lasso" ||
         activeTool.type === "selection"
           ? {
               ...activeTool,
               type: restoredAppState.preferredSelectionTool.type,
+              customType: null,
             }
           : restoredAppState.activeTool,
       isLoading: false,
@@ -4217,6 +4369,17 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     this.fonts.onPropsUpdated(prevProps);
+    const textFontFamily = this.props.UIOptions.textFontFamily;
+    if (prevProps.UIOptions.textFontFamily !== textFontFamily) {
+      this.store.scheduleAction(CaptureUpdateAction.NEVER);
+      this.scene.setTextFontFamily(textFontFamily, this.renderEnvironment);
+      if (
+        textFontFamily !== undefined &&
+        textFontFamily !== this.state.currentItemFontFamily
+      ) {
+        this.setState({ currentItemFontFamily: textFontFamily });
+      }
+    }
 
     // must be updated *before* state change listeners are triggered below
     if (!this._initialized && !this.state.isLoading) {
@@ -4542,6 +4705,7 @@ class App extends React.Component<AppProps, AppState> {
     preserveFrameChildrenOrder?: boolean;
   }) => {
     const elements = restoreElements(opts.elements, null, {
+      mergeShapeFills: this.props.UIOptions.shapeTextOnly,
       deleteInvisibleElements: true,
     });
     const clientX =
@@ -4587,6 +4751,9 @@ class App extends React.Component<AppProps, AppState> {
     this.setState(
       {
         ...this.state,
+        colorLibrary: this.state.colorLibrary
+          ? importLibraryColors(this.state.colorLibrary, duplicatedElements)
+          : null,
         // keep sidebar (presumably the library) open if it's docked and
         // can fit.
         //
@@ -4705,7 +4872,9 @@ class App extends React.Component<AppProps, AppState> {
       return {
         frameRendering: {
           enabled: next?.enabled ?? prevState.frameRendering.enabled,
-          clip: next?.clip ?? prevState.frameRendering.clip,
+          clip:
+            !this.props.UIOptions.shapeTextOnly &&
+            (next?.clip ?? prevState.frameRendering.clip),
           name: next?.name ?? prevState.frameRendering.name,
           outline: next?.outline ?? prevState.frameRendering.outline,
         },
@@ -5015,7 +5184,11 @@ class App extends React.Component<AppProps, AppState> {
   // Input handling
   private onKeyDown = withBatchedUpdates(
     (event: React.KeyboardEvent | KeyboardEvent) => {
-      if (!this.isInteractionEnabled()) {
+      const { essentialShortcutsOnly } = this.props.UIOptions;
+      if (
+        !this.isInteractionEnabled() ||
+        (essentialShortcutsOnly && !isEssentialEditorKey(event))
+      ) {
         return;
       }
 
@@ -5079,6 +5252,7 @@ class App extends React.Component<AppProps, AppState> {
           this.focusContainer();
           return;
         } else if (
+          !essentialShortcutsOnly &&
           event.key === KEYS.TAB &&
           (this.ownerDocument.activeElement ===
             this.excalidrawContainerRef?.current ||
@@ -5110,7 +5284,7 @@ class App extends React.Component<AppProps, AppState> {
           }
         }
 
-        if (this.flowchart.handleKeyEvent(event)) {
+        if (!essentialShortcutsOnly && this.flowchart.handleKeyEvent(event)) {
           return;
         }
       }
@@ -5154,7 +5328,10 @@ class App extends React.Component<AppProps, AppState> {
         return;
       }
 
-      if (event.key === KEYS.QUESTION_MARK) {
+      if (
+        event.key === KEYS.QUESTION_MARK &&
+        this.props.UIOptions.help !== false
+      ) {
         this.setState({
           openDialog: { name: "help" },
         });
@@ -5184,7 +5361,10 @@ class App extends React.Component<AppProps, AppState> {
 
       // Handle Alt key for bind mode
       if (event.key === KEYS.ALT) {
-        if (this.state.activeTool.type === "bucketfill") {
+        if (
+          this.state.activeTool.type === "bucketfill" &&
+          !essentialShortcutsOnly
+        ) {
           this.bucketFill.openTemporaryEyeDropper();
           event.preventDefault();
           return;
@@ -5353,6 +5533,31 @@ class App extends React.Component<AppProps, AppState> {
         }
 
         movedElements.forEach((element) => {
+          if (
+            isTextElement(element) &&
+            element.shapeTextBox &&
+            element.containerId &&
+            !selectedElementIds.has(element.containerId)
+          ) {
+            const parent = this.scene.getNonDeletedElement(element.containerId);
+            if (
+              isShapeTextContainer(parent) &&
+              !parent.locked &&
+              !element.locked
+            ) {
+              const box = moveShapeTextBox(
+                parent,
+                element.shapeTextBox,
+                offsetX,
+                offsetY,
+              );
+              this.scene.mutateElement(element, {
+                ...getShapeTextGeometry(parent, box),
+                shapeTextBox: box,
+              });
+            }
+            return;
+          }
           if (frameArrowIds.has(element.id)) {
             // moved with their frame once the rest has (below)
             return;
@@ -5521,7 +5726,10 @@ class App extends React.Component<AppProps, AppState> {
     if (!this.isInteractionEnabled()) {
       return;
     }
-    if (event.key === KEYS.SPACE) {
+    if (
+      event.key === KEYS.SPACE &&
+      !this.props.UIOptions.essentialShortcutsOnly
+    ) {
       if (
         (this.state.viewModeEnabled &&
           this.state.activeTool.type !== "laser") ||
@@ -5944,30 +6152,52 @@ class App extends React.Component<AppProps, AppState> {
     return null;
   }
 
+  // Match the renderer: a frame's fill paints behind its children, even if
+  // the frame itself follows them in the scene. Cache until the scene changes.
+  private getElementsInHitOrder = memoize(
+    (_: { sceneNonce: number | undefined }) => {
+      const elements = this.scene.getNonDeletedElements();
+      return this.scene
+        .getNonDeletedFramesLikes()
+        .some(
+          (frame) =>
+            frame.type === "frame" && !isTransparent(frame.backgroundColor),
+        )
+        ? orderFilledFramesForRender(elements)
+        : elements;
+    },
+  );
+
   // NOTE: Hot path for hit testing, so avoid unnecessary computations
   getElementsAtPosition(
     x: number,
     y: number,
     opts?: {
       includeBoundTextElement?: boolean;
+      includeSelectedShapeText?: boolean;
       includeLockedElements?: boolean;
+      considerBoundingBox?: boolean;
     },
   ): NonDeleted<ExcalidrawElement>[] {
     const iframeLikes: Ordered<NonDeleted<ExcalidrawIframeLikeElement>>[] = [];
+    const hitOrder = this.getElementsInHitOrder({
+      sceneNonce: this.scene.getSceneNonce(),
+    });
 
     const elements = (
       opts?.includeBoundTextElement && opts?.includeLockedElements
-        ? this.scene.getNonDeletedElements()
-        : this.scene
-            .getNonDeletedElements()
-            .filter(
-              (element) =>
-                (opts?.includeLockedElements || !element.locked) &&
-                (opts?.includeBoundTextElement ||
-                  !(isTextElement(element) && element.containerId)),
-            )
+        ? hitOrder
+        : hitOrder.filter(
+            (element) =>
+              (opts?.includeLockedElements || !element.locked) &&
+              (opts?.includeBoundTextElement ||
+                !(isTextElement(element) && element.containerId) ||
+                (opts?.includeSelectedShapeText &&
+                  !!element.shapeTextBox &&
+                  this.state.selectedElementIds[element.id])),
+          )
     )
-      .filter((el) => this.hitElement(x, y, el))
+      .filter((el) => this.hitElement(x, y, el, opts?.considerBoundingBox))
       .filter((element) => !this.isClippedByFrameAt(x, y, element))
       .filter((el) => {
         // The parameter elements comes ordered from lower z-index to higher.
@@ -6138,6 +6368,7 @@ class App extends React.Component<AppProps, AppState> {
     if (
       !this.isInteractionEnabled() ||
       this.state.editingTextElement ||
+      this.selectionTool.isToggleSelectionGesture(event) ||
       !this.shouldHandleBrowserCanvasDoubleClick(event.type)
     ) {
       return;
@@ -8113,6 +8344,7 @@ class App extends React.Component<AppProps, AppState> {
         element: null,
         allHitElements: [],
         wasAddedToSelection: false,
+        toggleSelection: false,
         cycleTarget: null,
         hasBeenDuplicated: false,
         advancedListMarkers: [],
@@ -8526,11 +8758,20 @@ class App extends React.Component<AppProps, AppState> {
 
       this.cursor.set(CURSOR_TYPE.POINTER);
     } else {
-      const [gridX, gridY] = getGridPoint(
-        pointerDownState.origin.x,
-        pointerDownState.origin.y,
-        event[KEYS.CTRL_OR_CMD] ? null : this.getEffectiveGridSize(),
-      );
+      const snapped =
+        elementType === "line"
+          ? this.snapLinePoint(
+              pointFrom(pointerDownState.origin.x, pointerDownState.origin.y),
+              event.nativeEvent,
+            )
+          : null;
+      const [gridX, gridY] =
+        snapped ??
+        getGridPoint(
+          pointerDownState.origin.x,
+          pointerDownState.origin.y,
+          event[KEYS.CTRL_OR_CMD] ? null : this.getEffectiveGridSize(),
+        );
 
       const topLayerFrame = this.getTopLayerFrameAtSceneCoords({
         x: gridX,
@@ -8723,6 +8964,12 @@ class App extends React.Component<AppProps, AppState> {
     }
   };
 
+  public snapLinePoint = (
+    point: GlobalPoint,
+    event: PointerEvent | KeyboardEvent,
+    lineId?: string,
+  ) => getLinePointSnappedToOutline(point, this, event, lineId);
+
   public getCurrentItemRoundness(
     elementType:
       | "selection"
@@ -8836,6 +9083,14 @@ class App extends React.Component<AppProps, AppState> {
       opacity: this.state.currentItemOpacity,
       locked: false,
       ...FRAME_STYLE,
+      ...(type === "frame" && this.state.colorLibrary
+        ? {
+            strokeColor: resolveLibraryColor(
+              this.state.colorLibrary,
+              this.state.currentItemStrokeColor,
+            ),
+          }
+        : {}),
     } as const;
 
     const frame =
@@ -9933,6 +10188,7 @@ class App extends React.Component<AppProps, AppState> {
             isDragging: false,
           },
         );
+        this.text.ensureShapeTextBox(newElement);
         // the above does not guarantee the scene to be rendered again, hence the trigger below
         this.scene.triggerUpdate();
       }
@@ -10118,6 +10374,7 @@ class App extends React.Component<AppProps, AppState> {
         childEvent.pointerType !== "touch" &&
         hitElement &&
         ((isTextElement(hitElement) &&
+          !hitElement.shapeTextBox &&
           this.state.selectedElementIds[hitElement.id] &&
           this.scene.getSelectedElements(this.state).length === 1) ||
           selectedTextEditingContainer)
@@ -10752,6 +11009,9 @@ class App extends React.Component<AppProps, AppState> {
           }
           this.syncActionResult({
             ...scene,
+            elements: this.props.UIOptions.shapeTextOnly
+              ? mergeLegacyShapeFills(scene.elements)
+              : scene.elements,
             appState: {
               ...(scene.appState || this.state),
               isLoading: false,
@@ -10917,6 +11177,9 @@ class App extends React.Component<AppProps, AppState> {
         this.setState({ isLoading: true });
         this.syncActionResult({
           ...ret.data,
+          elements: this.props.UIOptions.shapeTextOnly
+            ? mergeLegacyShapeFills(ret.data.elements)
+            : ret.data.elements,
           appState: {
             ...(ret.data.appState || this.state),
             isLoading: false,

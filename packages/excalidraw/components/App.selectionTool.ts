@@ -1,8 +1,10 @@
 import {
   CURSOR_TYPE,
   DRAGGING_THRESHOLD,
+  EVENT,
   getGridPoint,
   KEYS,
+  POINTER_BUTTON,
   shouldMaintainAspectRatio,
   shouldResizeFromCenter,
   shouldRotateWithDiscreteAngle,
@@ -26,6 +28,7 @@ import {
   getUncroppedWidthAndHeight,
   handleFocusPointPointerDown,
   hitElementBoundingBoxOnly,
+  hitElementItself,
   isBindingElement,
   isElbowArrow,
   isElementInFrame,
@@ -37,7 +40,9 @@ import {
   isLinearElement,
   isNonDeletedElement,
   isSelectedViaGroup,
+  isShapeTextContainer,
   isStickyNoteElement,
+  isTextElement,
   LinearElementEditor,
   makeNextSelectedElementIds,
   transformElements,
@@ -46,6 +51,7 @@ import {
   removeArrowsWithoutEndInFrame,
   updateFrameMembershipOfSelectedElements,
 } from "@excalidraw/element";
+import { CaptureUpdateAction } from "@excalidraw/history";
 import {
   clamp,
   pointDistance,
@@ -75,7 +81,16 @@ import {
   isSomeElementSelected,
 } from "../scene";
 
-import { snapDraggedElements, snapResizingElements } from "../snapping";
+import {
+  isSnappingEnabled,
+  snapDraggedElements,
+  snapResizingElements,
+} from "../snapping";
+import {
+  getResizeEdgeGuides,
+  getResizeGuideReferences,
+} from "../resizeEdgeGuides";
+import type { SnapLine } from "../snapping";
 
 import { isSelectionLikeTool } from "../appState";
 
@@ -92,6 +107,10 @@ import type App from "./App";
  * selection's transform handles (resizing, rotating, cropping).
  */
 export class AppSelectionTool {
+  private resizeGuideReferences = new WeakMap<
+    PointerDownState,
+    NonNullable<ReturnType<typeof getResizeGuideReferences>>
+  >();
   constructor(private app: App) {}
 
   clearSelectionIfNotUsingSelection = (): void => {
@@ -99,6 +118,16 @@ export class AppSelectionTool {
       this.app.selection.clear();
     }
   };
+
+  isToggleSelectionGesture = (
+    event: Pick<MouseEvent, "ctrlKey" | "metaKey" | "altKey">,
+  ) =>
+    !!this.app.props.UIOptions.shapeTextOnly &&
+    this.app.state.activeTool.type === "selection" &&
+    event[KEYS.CTRL_OR_CMD] &&
+    !event.altKey &&
+    !this.app.state.croppingElementId &&
+    !this.app.state.selectedLinearElement?.isEditing;
 
   /**
    * @returns whether the pointer event has been completely handled
@@ -164,7 +193,10 @@ export class AppSelectionTool {
           );
         }
       } else {
-        if (this.app.state.selectedLinearElement) {
+        const toggleSelection =
+          event.button === POINTER_BUTTON.MAIN &&
+          this.isToggleSelectionGesture(event);
+        if (this.app.state.selectedLinearElement && !toggleSelection) {
           const linearElementEditor = this.app.state.selectedLinearElement;
           const ret = LinearElementEditor.handlePointerDown(
             event,
@@ -227,14 +259,36 @@ export class AppSelectionTool {
           }
         }
 
-        const allHitElements = this.app.getElementsAtPosition(
-          pointerDownState.origin.x,
-          pointerDownState.origin.y,
-          {
-            includeLockedElements: true,
-          },
+        const { x, y } = pointerDownState.origin;
+        const hits = this.app.getElementsAtPosition(x, y, {
+          includeLockedElements: true,
+          includeSelectedShapeText: true,
+          includeBoundTextElement: toggleSelection,
+          considerBoundingBox: !toggleSelection,
+        });
+        const allHitElements = toggleSelection
+          ? hits.filter(
+              (element) =>
+                !isTextElement(element) ||
+                !element.shapeTextBox ||
+                hitElementItself({
+                  point: pointFrom(x, y),
+                  element,
+                  threshold: 0,
+                  elementsMap,
+                }),
+            )
+          : hits;
+        const unlockedHitElements = allHitElements.filter(
+          (e) =>
+            !e.locked &&
+            !(
+              isTextElement(e) &&
+              e.shapeTextBox &&
+              !!e.containerId &&
+              elementsMap.get(e.containerId)?.locked
+            ),
         );
-        const unlockedHitElements = allHitElements.filter((e) => !e.locked);
 
         // Cannot set preferSelected in getElementAtPosition as we do in pointer move; consider:
         // A & B: both unlocked, A selected, B on top, A & B overlaps in some way
@@ -271,6 +325,17 @@ export class AppSelectionTool {
             this.app.getElementAtPosition(
               pointerDownState.origin.x,
               pointerDownState.origin.y,
+              {
+                allHitElements: unlockedHitElements,
+                preferSelected:
+                  !toggleSelection &&
+                  unlockedHitElements.some(
+                    (el) =>
+                      el.type === "text" &&
+                      !!el.shapeTextBox &&
+                      this.app.state.selectedElementIds[el.id],
+                  ),
+              },
             );
         }
 
@@ -307,6 +372,14 @@ export class AppSelectionTool {
         // For overlapped elements one position may hit
         // multiple elements
         pointerDownState.hit.allHitElements = unlockedHitElements;
+
+        if (toggleSelection) {
+          pointerDownState.hit.toggleSelection = true;
+          this.app.setState({
+            previousSelectedElementIds: this.app.state.selectedElementIds,
+          });
+          return false;
+        }
 
         pointerDownState.hit.cycleTarget = this.getSelectionCycleTarget(
           event,
@@ -647,6 +720,7 @@ export class AppSelectionTool {
       });
     });
 
+    let resizeSnapLines: SnapLine[] = [];
     // check needed for avoiding flickering when a key gets pressed
     // during dragging
     if (!this.app.state.selectedElementsAreBeingDragged) {
@@ -677,17 +751,18 @@ export class AppSelectionTool {
       resizeX += snapOffset.x;
       resizeY += snapOffset.y;
 
-      this.app.setState({
-        snapLines,
-      });
+      resizeSnapLines = snapLines;
     }
 
     // images are proportional by default, and so is a sticky note's corner
     // (its label's font ceiling scales with it); Shift frees them. A note's
     // edges stay free by default — Shift constrains them like any shape.
+    const independentResize = !!this.app.props.UIOptions.shapeTextOnly;
     const proportionalByDefault =
-      selectedElements.some((element) => isImageElement(element)) ||
-      (selectedElements.length === 1 &&
+      (selectedElements.some(isImageElement) &&
+        (!independentResize || !selectedElements.some(isShapeTextContainer))) ||
+      (!independentResize &&
+        selectedElements.length === 1 &&
         isStickyNoteElement(selectedElements[0]) &&
         typeof transformHandleType === "string" &&
         transformHandleType.length === 2);
@@ -708,8 +783,37 @@ export class AppSelectionTool {
         pointerDownState.resize.center.x,
         pointerDownState.resize.center.y,
         this.app.renderEnvironment,
+        independentResize,
       )
     ) {
+      if (
+        this.app.state.objectsSnapModeEnabled &&
+        transformHandleType &&
+        transformHandleType !== "rotation" &&
+        isSnappingEnabled({ event, app: this.app, selectedElements })
+      ) {
+        let references = this.resizeGuideReferences.get(pointerDownState);
+        if (!references) {
+          references =
+            getResizeGuideReferences(this.app, selectedElements, event) ??
+            undefined;
+          if (references) {
+            this.resizeGuideReferences.set(pointerDownState, references);
+          }
+        }
+        if (references) {
+          const guides = getResizeEdgeGuides(
+            references,
+            selectedElements,
+            this.app.scene.getNonDeletedElementsMap(),
+            transformHandleType,
+            this.app.state.zoom.value,
+          );
+          if (guides.length) {
+            resizeSnapLines = guides;
+          }
+        }
+      }
       const elementsToHighlight = new Set<NonDeletedExcalidrawElement>();
       selectedFrames.forEach((frame) => {
         getElementsInResizingFrame(
@@ -731,6 +835,7 @@ export class AppSelectionTool {
 
       this.app.setState({
         elementsToHighlight: [...elementsToHighlight],
+        snapLines: resizeSnapLines,
       });
 
       return true;
@@ -1009,7 +1114,11 @@ export class AppSelectionTool {
         });
 
         // We duplicate the selected element if alt is pressed on pointer move
-        if (event.altKey && !pointerDownState.hit.hasBeenDuplicated) {
+        if (
+          event.altKey &&
+          !pointerDownState.hit.hasBeenDuplicated &&
+          !selectedElements.some((el) => el.type === "text" && el.shapeTextBox)
+        ) {
           this.app.duplicate.duplicateDraggedSelection(pointerDownState, event);
         }
 
@@ -1142,6 +1251,13 @@ export class AppSelectionTool {
     const sceneCoords = viewportCoordsToSceneCoords(childEvent, this.app.state);
     // update the relationships between selected elements and frames
     const selectedElements = this.app.scene.getSelectedElements(this.app.state);
+    if (
+      selectedElements.length === 1 &&
+      selectedElements[0].type === "text" &&
+      selectedElements[0].shapeTextBox
+    ) {
+      return;
+    }
     const topLayerFrame = this.app.getTopLayerFrameAtSceneCoords(sceneCoords, {
       currentFrameId: getCommonFrameId(selectedElements),
       excludeElementIds: this.app.state.selectedElementIds,
@@ -1229,6 +1345,17 @@ export class AppSelectionTool {
     this.app.scene.replaceAllElements(nextElements);
   };
 
+  shouldAlignSelectionToBounds(element?: ExcalidrawElement): boolean {
+    return (
+      !!this.app.props.UIOptions?.shapeTextOnly &&
+      (!element ||
+        isShapeTextContainer(element) ||
+        isTextElement(element) ||
+        isStickyNoteElement(element) ||
+        isFrameLikeElement(element))
+    );
+  }
+
   /**
    * The selection's transform handle at the scene point, if any — with its
    * element, for a lone selected element.
@@ -1278,6 +1405,7 @@ export class AppSelectionTool {
         pointerType,
         this.app.scene.getNonDeletedElementsMap(),
         editorInterface,
+        this.shouldAlignSelectionToBounds(element),
       );
       return elementWithTransformHandleType?.transformHandleType
         ? {
@@ -1296,6 +1424,7 @@ export class AppSelectionTool {
         state.zoom,
         pointerType,
         editorInterface,
+        this.shouldAlignSelectionToBounds(),
       );
       return transformHandleType ? { transformHandleType } : null;
     }
@@ -1323,6 +1452,33 @@ export class AppSelectionTool {
     }
 
     const hitElement = pointerDownState.hit.element;
+
+    if (
+      pointerDownState.hit.toggleSelection &&
+      !pointerDownState.drag.hasOccurred &&
+      !pointerDownState.boxSelection.hasOccurred
+    ) {
+      if (
+        childEvent.type === EVENT.POINTER_UP &&
+        this.app.state.activeTool.type === "selection" &&
+        hitElement
+      ) {
+        const selected = this.app.scene.getSelectedElements(this.app.state);
+        this.app.selection.select(
+          this.app.state.selectedElementIds[hitElement.id]
+            ? selected.filter((element) => element.id !== hitElement.id)
+            : [...selected, hitElement],
+          {
+            deep: true,
+            includeBoundText: true,
+            includeFrameChildren: true,
+            includeLocked: true,
+            captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+          },
+        );
+      }
+      return true;
+    }
 
     // alt-click: select the element below the selected one
     const cycleTarget =

@@ -3,6 +3,7 @@ import { rough } from "@excalidraw/sloppy";
 import {
   FRAME_STYLE,
   FONT_FAMILY,
+  ROUNDNESS,
   SVG_NS,
   THEME,
   MIME_TYPES,
@@ -45,7 +46,11 @@ import { syncInvalidIndices } from "@excalidraw/element";
 
 import { type Mutable } from "@excalidraw/common/utility-types";
 
-import { newTextElement } from "@excalidraw/element";
+import {
+  loadMathTextForElements,
+  newElement,
+  newTextElement,
+} from "@excalidraw/element";
 
 import type { RenderEnvironment } from "@excalidraw/element";
 
@@ -59,6 +64,12 @@ import type {
 } from "@excalidraw/element/types";
 
 import { cleanAppStateForExport } from "../appState";
+import {
+  getElementWithLibraryColors,
+  getFixedFrameTitleStyle,
+  resolveLibraryColor,
+} from "../colorLibrary";
+import type { ColorLibrary } from "../colorLibrary";
 import { encode, stringToBase64 } from "../data/encode";
 import { serializeAsJSON } from "../data/json";
 import { restoreAppState, restoreElements } from "../data/restore";
@@ -140,37 +151,73 @@ const truncateText = (
  */
 const addFrameLabelsAsTextElements = (
   elements: readonly NonDeletedExcalidrawElement[],
-  opts: { theme: Theme; renderEnvironment: RenderEnvironment },
+  opts: {
+    theme: Theme;
+    renderEnvironment: RenderEnvironment;
+    colorLibrary?: ColorLibrary | null;
+  },
 ) => {
   const nextElements: NonDeletedExcalidrawElement[] = [];
   for (const element of elements) {
     if (isFrameLikeElement(element)) {
+      const titleStyle = getFixedFrameTitleStyle(element);
+      const badge = titleStyle?.backgroundColor ? titleStyle : null;
+      const paddingX = badge?.paddingX ?? 0;
+      const paddingY = badge?.paddingY ?? 0;
       let textElement: Mutable<NonDeleted<ExcalidrawTextElement>> =
         newTextElement({
-          x: element.x,
-          y: element.y - FRAME_STYLE.nameOffsetY,
+          x: element.x + paddingX,
+          y: element.y - FRAME_STYLE.nameOffsetY - paddingY,
           fontFamily: FONT_FAMILY.Helvetica,
-          fontSize: FRAME_STYLE.nameFontSize,
-          lineHeight:
-            FRAME_STYLE.nameLineHeight as ExcalidrawTextElement["lineHeight"],
+          fontSize: titleStyle?.fontSize ?? FRAME_STYLE.nameFontSize,
+          lineHeight: (titleStyle
+            ? 1
+            : FRAME_STYLE.nameLineHeight) as ExcalidrawTextElement["lineHeight"],
           strokeColor:
-            opts.theme === THEME.DARK
+            titleStyle?.color ??
+            (opts.theme === THEME.DARK
               ? // the renderer applies the dark mode filter to element
                 // colors, so revert it upfront to end up with the color
                 // the editor uses for frame names
                 removeDarkModeFilter(FRAME_STYLE.nameColorDarkTheme)
-              : FRAME_STYLE.nameColorLightTheme,
+              : FRAME_STYLE.nameColorLightTheme),
           text: getFrameLikeTitle(element),
           renderEnvironment: opts.renderEnvironment,
         });
       textElement.y -= textElement.height;
+      if (titleStyle?.color) {
+        textElement.customData = { preserveColors: true };
+      }
 
       textElement = truncateText(
         textElement,
-        element.width,
+        Math.max(0, element.width - 2 * paddingX),
         opts.renderEnvironment,
       );
 
+      if (badge?.backgroundColor && textElement.text) {
+        nextElements.push(
+          newElement({
+            type: "rectangle",
+            x: element.x,
+            y: textElement.y - paddingY,
+            width: textElement.width + 2 * paddingX,
+            height: textElement.height + 2 * paddingY,
+            backgroundColor: resolveLibraryColor(
+              opts.colorLibrary ?? null,
+              badge.backgroundColor,
+            ),
+            strokeColor: "transparent",
+            fillStyle: "solid",
+            roughness: 0,
+            roundness: {
+              type: ROUNDNESS.ADAPTIVE_RADIUS,
+              value: badge.borderRadius,
+            },
+            customData: { preserveColors: true },
+          }),
+        );
+      }
       nextElements.push(textElement);
     }
     nextElements.push(element);
@@ -195,12 +242,14 @@ const prepareElementsForRender = ({
   frameRendering,
   theme,
   renderEnvironment,
+  colorLibrary,
 }: {
   elements: readonly NonDeletedExcalidrawElement[];
   exportingFrame: ExcalidrawFrameLikeElement | null | undefined;
   frameRendering: AppState["frameRendering"];
   theme: Theme;
   renderEnvironment: RenderEnvironment;
+  colorLibrary?: ColorLibrary | null;
 }) => {
   let nextElements: readonly NonDeletedExcalidrawElement[];
 
@@ -214,6 +263,7 @@ const prepareElementsForRender = ({
     nextElements = addFrameLabelsAsTextElements(elements, {
       theme,
       renderEnvironment,
+      colorLibrary,
     });
   } else {
     nextElements = elements;
@@ -296,6 +346,8 @@ type ExportEnvironment = {
 };
 
 type ExportSceneBaseConfig = {
+  /** Apply the editor's material palette to the rendered image. */
+  colorLibrary?: ColorLibrary | null;
   /**
    * @default "light"
    */
@@ -552,8 +604,10 @@ export const getExportConfigFromAppState = (
     | "viewBackgroundColor"
     | "exportScale"
     | "frameRendering"
-  >,
+  > &
+    Partial<Pick<AppState, "colorLibrary">>,
 ) => ({
+  colorLibrary: appState.colorLibrary,
   theme: appState.exportWithDarkMode ? THEME.DARK : THEME.LIGHT,
   canvasBackgroundColor: appState.exportBackground
     ? appState.viewBackgroundColor
@@ -639,8 +693,10 @@ const configExportDimension = async ({
   // the background the scene is rendered against. Used even when the
   // background isn't painted, to fake holes in elements (e.g. outline
   // arrowheads covering the arrow's shaft), so they keep looking the same.
-  const backgroundColor =
-    cfg.canvasBackgroundColor || appState.viewBackgroundColor || COLOR_WHITE;
+  const backgroundColor = resolveLibraryColor(
+    cfg.colorLibrary ?? null,
+    cfg.canvasBackgroundColor || appState.viewBackgroundColor || COLOR_WHITE,
+  );
   // "transparent" = no background (also when the scene's background is set
   // to transparent)
   const paintedBackgroundColor =
@@ -658,9 +714,14 @@ const configExportDimension = async ({
   }
 
   const elementsForRender = prepareElementsForRender({
-    elements,
+    elements: cfg.colorLibrary
+      ? elements.map((element) =>
+          getElementWithLibraryColors(element, cfg.colorLibrary ?? null),
+        )
+      : elements,
     exportingFrame,
     theme,
+    colorLibrary: cfg.colorLibrary,
     frameRendering,
     renderEnvironment,
   });
@@ -894,6 +955,7 @@ const exportToCanvas = async ({
   data: ExportSceneData;
   config?: ExportSceneConfig;
 }) => {
+  await loadMathTextForElements(data.elements);
   const renderEnvironment = getExportRenderEnvironment(config?.environment);
 
   const {
@@ -963,6 +1025,7 @@ const exportToCanvas = async ({
       theme,
       // "transparent" makes bootstrapCanvas clear the canvas
       viewBackgroundColor: paintedBackgroundColor,
+      fixedViewBackgroundColor: appState.fixedViewBackgroundColor,
     },
     renderConfig: {
       canvasBackgroundColor: backgroundColor,
@@ -990,6 +1053,7 @@ const exportToCanvas = async ({
 type ExportToSvgConfig = Pick<
   ExportSceneBaseConfig,
   | "canvasBackgroundColor"
+  | "colorLibrary"
   | "padding"
   | "theme"
   | "exportingFrame"
@@ -1026,6 +1090,7 @@ const exportToSvg = async ({
   data: ExportSceneData;
   config?: ExportToSvgConfig;
 }) => {
+  await loadMathTextForElements(data.elements);
   const renderEnvironment = getExportRenderEnvironment(config?.environment);
 
   const ownerDocument =
@@ -1189,7 +1254,10 @@ const exportToSvg = async ({
     rect.setAttribute("height", `${exportHeight / exportScale}`);
     rect.setAttribute(
       "fill",
-      applyDarkModeFilter(paintedBackgroundColor, exportWithDarkMode),
+      applyDarkModeFilter(
+        paintedBackgroundColor,
+        exportWithDarkMode && !appState.fixedViewBackgroundColor,
+      ),
     );
     svgRoot.appendChild(rect);
   }

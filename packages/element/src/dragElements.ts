@@ -17,7 +17,12 @@ import {
 } from "./binding";
 import { getCommonBounds } from "./bounds";
 import { getPerfectElementSize } from "./sizeHelpers";
-import { getBoundTextElement } from "./boundText";
+import { getBoundTextElement, getContainerElement } from "./boundText";
+import {
+  getShapeTextGeometry,
+  isShapeTextContainer,
+  moveShapeTextBox,
+} from "./shapeTextBox";
 import { getMinTextElementWidth } from "./textMeasurements";
 import {
   isArrowElement,
@@ -108,6 +113,37 @@ export const dragSelectedElements = (
     snapOffset,
     gridSize,
   );
+
+  const [first] = selectedElements;
+  if (
+    selectedElements.length === 1 &&
+    first.type === "text" &&
+    first.shapeTextBox
+  ) {
+    const original = pointerDownState.originalElements.get(first.id);
+    const container = getContainerElement(
+      first,
+      scene.getNonDeletedElementsMap(),
+    );
+    if (
+      original?.type === "text" &&
+      original.shapeTextBox &&
+      isShapeTextContainer(container) &&
+      !container.locked
+    ) {
+      const box = moveShapeTextBox(
+        container,
+        original.shapeTextBox,
+        adjustedOffset.x,
+        adjustedOffset.y,
+      );
+      scene.mutateElement(first, {
+        ...getShapeTextGeometry(container, box),
+        shapeTextBox: box,
+      });
+    }
+    return;
+  }
 
   // one array for the whole update, so that every element's bound-arrow
   // update and the unbinding checks share its cached id set

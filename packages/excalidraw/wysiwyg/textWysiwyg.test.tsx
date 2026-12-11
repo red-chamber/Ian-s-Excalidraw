@@ -3784,8 +3784,7 @@ describe("textWysiwyg", () => {
 
       // not for a text that doesn't wrap...
       API.executeAction(actionTextAutoResize);
-      await waitFor(() => expect(hint()).toContain("to edit text"));
-      expect(hint()).not.toContain(toggleHint);
+      await waitFor(() => expect(hint()).not.toContain(toggleHint));
 
       // ...until it's edited
       mouse.doubleClickAt(110, 110);

@@ -23,6 +23,7 @@ export type ContextMenuSubmenu = {
   label: TranslationKeys;
   icon?: React.ReactNode;
   items: ContextMenuItems;
+  controls?: React.ReactNode;
 };
 
 export type ContextMenuItem =
@@ -65,17 +66,18 @@ export const ContextMenu = React.memo(
           visibleItems.push(item);
         } else if (isSubmenu(item)) {
           const submenuItems = getVisibleItems(item.items);
-          if (submenuItems.length) {
+          if (submenuItems.length || item.controls) {
             visibleItems.push({ ...item, items: submenuItems });
           }
         } else if (
-          !item.predicate ||
-          item.predicate(
-            elements,
-            appState,
-            actionManager.app.props,
-            actionManager.app,
-          )
+          actionManager.isActionConfigured(item.name) &&
+          (!item.predicate ||
+            item.predicate(
+              elements,
+              appState,
+              actionManager.app.props,
+              actionManager.app,
+            ))
         ) {
           visibleItems.push(item);
         }
@@ -122,6 +124,23 @@ export const ContextMenu = React.memo(
               </DropdownMenu.Sub.Trigger>
               <DropdownMenu.Sub.Content className="context-menu-submenu">
                 {renderItems(item.items)}
+                {item.controls && (
+                  <div
+                    className="context-menu-properties"
+                    onKeyDown={(event) => {
+                      if (
+                        event.key !== "Escape" &&
+                        /^(INPUT|SELECT|TEXTAREA)$/.test(
+                          (event.target as HTMLElement).tagName,
+                        )
+                      ) {
+                        event.stopPropagation();
+                      }
+                    }}
+                  >
+                    {item.controls}
+                  </div>
+                )}
               </DropdownMenu.Sub.Content>
             </DropdownMenu.Sub>
           );

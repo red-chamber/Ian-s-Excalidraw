@@ -1,6 +1,7 @@
 import type { ElementOrToolType } from "./types";
 export const hasBackground = (type: ElementOrToolType) =>
   type === "rectangle" ||
+  type === "frame" ||
   type === "stickynote" ||
   type === "iframe" ||
   type === "embeddable" ||
@@ -13,10 +14,14 @@ export const hasBackground = (type: ElementOrToolType) =>
   type === "bucketfill";
 
 export const hasFillStyle = (type: ElementOrToolType) =>
-  hasBackground(type) && type !== "stickynote";
+  hasBackground(type) && type !== "stickynote" && type !== "frame";
+
+export const hasTextInk = (type: ElementOrToolType) =>
+  type === "text" || type === "stickynote";
 
 export const hasStrokeColor = (type: ElementOrToolType) =>
   type === "rectangle" ||
+  type === "frame" ||
   type === "stickynote" ||
   type === "ellipse" ||
   type === "diamond" ||

@@ -705,11 +705,12 @@ export const CompactShapeActions = ({
       )}
 
       {/* Dedicated Copy Button */}
-      {predicates.showExtraActions && (
-        <div className="compact-action-item">
-          {renderAction("duplicateSelection")}
-        </div>
-      )}
+      {predicates.showExtraActions &&
+        app.props.UIOptions.canvasActions.duplicateSelection && (
+          <div className="compact-action-item">
+            {renderAction("duplicateSelection")}
+          </div>
+        )}
 
       {/* Dedicated Delete Button */}
       {predicates.showExtraActions && (
@@ -772,6 +773,7 @@ export const MobileShapeActions = ({
 
   const showDeleteOutside = ACTIONS_WIDTH >= MIN_WIDTH + ADDITIONAL_WIDTH;
   const showDuplicateOutside =
+    app.props.UIOptions.canvasActions.duplicateSelection &&
     ACTIONS_WIDTH >= MIN_WIDTH + 2 * ADDITIONAL_WIDTH;
 
   return (

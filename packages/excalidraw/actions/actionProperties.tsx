@@ -65,6 +65,7 @@ import {
 import {
   getColorTargetElement,
   getColorUpdate,
+  supportsIndependentBackground,
   hasFillStyle,
   hasStrokeColor,
 } from "@excalidraw/element";
@@ -109,6 +110,8 @@ import type {
 import type { ElementUpdate, Scene } from "@excalidraw/element";
 
 import { trackEvent } from "../analytics";
+import { canUseLibraryColor } from "../colorLibrary";
+import { canChangeStrokeColor } from "../components/shapeActionPredicates";
 import { RadioSelection } from "../components/RadioSelection";
 import { IconButton } from "../components/IconButton";
 import { ColorPicker } from "../components/ColorPicker/ColorPicker";
@@ -375,13 +378,22 @@ export const actionChangeStrokeColor = register<
   name: "changeStrokeColor",
   label: "labels.stroke",
   trackEvent: false,
-  perform: (elements, appState, value) => {
+  perform: (elements, appState, value, app) => {
     const { color, ...appStateUpdates } = value ?? {};
     if (color === undefined) {
       return {
         appState: { ...appState, ...appStateUpdates },
         captureUpdate: CaptureUpdateAction.EVENTUALLY,
       };
+    }
+    if (!canUseLibraryColor(appState.colorLibrary, color)) {
+      return false;
+    }
+    if (
+      appState.colorLibrary &&
+      !canChangeStrokeColor(appState, app.scene.getSelectedElements(appState))
+    ) {
+      return false;
     }
     // resolved from the state the action runs against — never from the
     // render-time closure of the memoized picker (see `resolveColorTarget`)
@@ -402,7 +414,7 @@ export const actionChangeStrokeColor = register<
                   getColorUpdate(el, "strokeColor", color, elementsMap),
                 )
               : el,
-          true,
+          !app.props.UIOptions.shapeTextOnly,
         ),
         elementsMap,
       ),
@@ -462,6 +474,9 @@ export const actionChangeBackgroundColor = register<
         captureUpdate: CaptureUpdateAction.EVENTUALLY,
       };
     }
+    if (!canUseLibraryColor(appState.colorLibrary, color)) {
+      return false;
+    }
     const target = resolveColorTarget(appState, elements, "backgroundColor");
     const elementsMap = arrayToMap(elements);
 
@@ -491,10 +506,16 @@ export const actionChangeBackgroundColor = register<
       nextElements = changeProperty(elements, appState, (el) =>
         // a note's label passes the pick on to the note (below)
         getColorTargetElement(el, "backgroundColor", elementsMap) === el
-          ? newElementWith(
-              el,
-              getColorUpdate(el, "backgroundColor", color, elementsMap),
-            )
+          ? newElementWith(el, {
+              ...getColorUpdate(el, "backgroundColor", color, elementsMap),
+              ...(app.props.UIOptions.shapeTextOnly &&
+              supportsIndependentBackground(el) &&
+              el.backgroundOpacity === undefined &&
+              isTransparent(el.backgroundColor) &&
+              !isTransparent(color)
+                ? { backgroundOpacity: 100 }
+                : {}),
+            })
           : el,
       );
       // editing a note's label (no selection): the label has no fill, the
@@ -574,6 +595,15 @@ export const actionChangeBucketFillBackgroundColor = register<
   // `currentItemBackgroundColor` but hides `transparent` (an invisible fill
   // would be a no-op) and shows the effective fallback color instead
   perform: (elements, appState, value) => {
+    if (
+      value?.currentItemBackgroundColor &&
+      !canUseLibraryColor(
+        appState.colorLibrary,
+        value.currentItemBackgroundColor,
+      )
+    ) {
+      return false;
+    }
     return {
       appState: {
         ...appState,
@@ -971,7 +1001,7 @@ export const actionChangeOpacity = register<ExcalidrawElement["opacity"]>({
   name: "changeOpacity",
   label: "labels.opacity",
   trackEvent: false,
-  perform: (elements, appState, value) => {
+  perform: (elements, appState, value, app) => {
     return {
       elements: changeProperty(
         elements,
@@ -979,8 +1009,17 @@ export const actionChangeOpacity = register<ExcalidrawElement["opacity"]>({
         (el) =>
           newElementWith(el, {
             opacity: value,
+            ...(app.props.UIOptions.shapeTextOnly &&
+            supportsIndependentBackground(el) &&
+            el.backgroundOpacity === undefined
+              ? {
+                  backgroundOpacity: isTransparent(el.backgroundColor)
+                    ? 100
+                    : el.opacity,
+                }
+              : {}),
           }),
-        true,
+        !app.props.UIOptions.shapeTextOnly,
       ),
       appState: { ...appState, currentItemOpacity: value },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
@@ -1007,6 +1046,27 @@ export const actionChangeOpacity = register<ExcalidrawElement["opacity"]>({
         testId="opacity"
       />
     );
+  },
+});
+
+export const actionChangeBackgroundOpacity = register<number>({
+  name: "changeBackgroundOpacity",
+  label: "labels.backgroundOpacity",
+  trackEvent: false,
+  perform: (elements, appState, value) => {
+    if (value === undefined || !Number.isFinite(value)) {
+      return false;
+    }
+    return {
+      elements: changeProperty(elements, appState, (element) =>
+        supportsIndependentBackground(element)
+          ? newElementWith(element, {
+              backgroundOpacity: Math.max(0, Math.min(value, 100)),
+            })
+          : element,
+      ),
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
   },
 });
 

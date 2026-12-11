@@ -80,11 +80,16 @@ import {
   syncMovedIndices,
 } from "@excalidraw/element";
 
-import { refreshTextDimensions } from "@excalidraw/element";
+import { refreshTextDimensions, restoreTextStyles } from "@excalidraw/element";
 
 import { getNormalizedDimensions } from "@excalidraw/element";
 
 import { isInvisiblySmallElement } from "@excalidraw/element";
+
+import {
+  mergeLegacyFrameBackgrounds,
+  mergeLegacyShapeFills,
+} from "@excalidraw/element";
 
 import type { FontFamily } from "@excalidraw/common";
 
@@ -119,6 +124,8 @@ import {
 } from "../scene";
 
 import { updateActiveTool } from "../appState";
+import { restoreColorLibrary } from "../colorLibrary";
+import { restoreToolbarTools } from "../toolbarPreferences";
 
 import type { AppState, BinaryFiles, LibraryItem } from "../types";
 import type { ImportedDataState, LegacyAppState } from "./types";
@@ -395,6 +402,7 @@ const repairBinding = <T extends ExcalidrawArrowElement>(
           elementId: binding.elementId,
           mode: binding.mode,
           fixedPoint: normalizeFixedPoint(binding.fixedPoint),
+          ...(binding.snapToEdge === true && { snapToEdge: true }),
         } as FixedPointBinding | null;
       }
       return null;
@@ -484,8 +492,7 @@ const repairBinding = <T extends ExcalidrawArrowElement>(
 };
 
 const restoreElementWithProperties = <
-  T extends Required<Omit<ExcalidrawElement, "customData">> & {
-    customData?: ExcalidrawElement["customData"];
+  T extends ExcalidrawElement & {
     /** @deprecated */
     boundElementIds?: readonly ExcalidrawElement["id"][];
     /** @deprecated */
@@ -551,7 +558,7 @@ const restoreElementWithProperties = <
   };
 
   if ("customData" in element || "customData" in extra) {
-    base.customData =
+    (base as Mutable<typeof base>).customData =
       "customData" in extra ? extra.customData : element.customData;
   }
 
@@ -564,6 +571,16 @@ const restoreElementWithProperties = <
     ...getNormalizedDimensions(base),
     ...extra,
   } as unknown as T;
+
+  if (isFiniteNumber(element.backgroundOpacity)) {
+    (ret as Mutable<ExcalidrawElement>).backgroundOpacity = clamp(
+      element.backgroundOpacity,
+      0,
+      100,
+    );
+  } else {
+    delete (ret as Mutable<ExcalidrawElement>).backgroundOpacity;
+  }
 
   // strip legacy props (migrated in previous steps)
   delete ret.strokeSharpness;
@@ -618,7 +635,12 @@ export const restoreElement = (
         verticalAlign: element.verticalAlign || DEFAULT_VERTICAL_ALIGN,
         containerId: element.containerId ?? null,
         originalText: element.originalText || text,
-        autoResize: element.autoResize ?? true,
+        textStyles: restoreTextStyles(
+          element.textStyles,
+          (element.originalText || text).length,
+        ),
+        autoResize: element.shapeTextBox ? false : element.autoResize ?? true,
+        ...(element.shapeTextBox ? { shapeTextBox: element.shapeTextBox } : {}),
         lineHeight,
         labelPosition: isFiniteNumber(element.labelPosition)
           ? clamp(element.labelPosition, 0, 1)
@@ -632,7 +654,12 @@ export const restoreElement = (
 
       // if empty text, mark as deleted. We keep in array
       // for data integrity purposes (collab etc.)
-      if (opts?.deleteInvisibleElements && !text && !element.isDeleted) {
+      if (
+        opts?.deleteInvisibleElements &&
+        !element.shapeTextBox &&
+        !text &&
+        !element.isDeleted
+      ) {
         // TODO: we should not do this since it breaks sync / versioning when we exchange / apply just deltas and restore the elements (deletion isn't recorded)
         element = { ...element, originalText: text, isDeleted: true };
         element = bumpVersion(element);
@@ -1003,6 +1030,7 @@ export const restoreElements = <T extends ExcalidrawElement>(
   opts?:
     | {
         refreshDimensions?: boolean;
+        mergeShapeFills?: boolean;
         repairBindings?: boolean;
         deleteInvisibleElements?: boolean;
       }
@@ -1015,7 +1043,7 @@ export const restoreElements = <T extends ExcalidrawElement>(
     ? arrayToMap(existingElements)
     : null;
 
-  const restoredElements = syncInvalidIndices(
+  const normalizedElements = syncInvalidIndices(
     (targetElements || []).reduce((elements, element) => {
       // filtering out selection, which is legacy, no longer kept in elements,
       // and causing issues if retained
@@ -1062,6 +1090,12 @@ export const restoreElements = <T extends ExcalidrawElement>(
     }, [] as ExcalidrawElement[]),
   );
 
+  const restoredElements = mergeLegacyFrameBackgrounds(
+    opts?.mergeShapeFills
+      ? mergeLegacyShapeFills(normalizedElements)
+      : normalizedElements,
+  );
+
   if (!opts?.repairBindings) {
     return restoredElements as CombineBrandsIfNeeded<
       T,
@@ -1078,13 +1112,16 @@ export const restoreElements = <T extends ExcalidrawElement>(
 
     if (isTextElement(element) && element.containerId) {
       repairBoundElement(element, restoredElementsMap);
+      if (element.shapeTextBox && !element.containerId) {
+        delete (element as Mutable<typeof element>).shapeTextBox;
+      }
     } else if (element.boundElements) {
       repairContainerElement(element, restoredElementsMap);
     }
 
     if (
-      opts.refreshDimensions &&
       isTextElement(element) &&
+      (opts.refreshDimensions || element.shapeTextBox) &&
       // sticky labels are refitted together with their note below
       !isStickyNoteBoundText(element, restoredElementsMap)
     ) {
@@ -1094,6 +1131,9 @@ export const restoreElements = <T extends ExcalidrawElement>(
           element,
           getContainerElement(element, restoredElementsMap),
           restoredElementsMap,
+          element.shapeTextBox || element.textStyles?.length
+            ? element.originalText
+            : element.text,
         ),
       );
     }
@@ -1372,6 +1412,7 @@ export const restoreAppState = (
     ),
   };
   nextAppState.fontTopPicks = restoreFontTopPicks(nextAppState.fontTopPicks);
+  nextAppState.colorLibrary = restoreColorLibrary(nextAppState.colorLibrary);
 
   // legacy
   if ((appState as any).currentItemStrokeWidth !== undefined) {
@@ -1380,8 +1421,15 @@ export const restoreAppState = (
       defaultAppState.currentItemStrokeWidthKey;
   }
 
+  const toolbarHiddenTools = restoreToolbarTools(
+    nextAppState.toolbarHiddenTools,
+  );
   return {
     ...nextAppState,
+    toolbarHiddenTools,
+    toolbarPinnedTools: restoreToolbarTools(
+      nextAppState.toolbarPinnedTools,
+    ).filter((type) => !toolbarHiddenTools.includes(type)),
     // or a bare name from persisted data leaks into every newly created
     // text element
     currentItemFontFamily: restoreCurrentItemFontFamily(
@@ -1419,6 +1467,10 @@ export const restoreAppState = (
     gridSize: getNormalizedGridSize(
       isFiniteNumber(appState.gridSize) ? appState.gridSize : DEFAULT_GRID_SIZE,
     ),
+    gridSnapEnabled:
+      typeof nextAppState.gridSnapEnabled === "boolean"
+        ? nextAppState.gridSnapEnabled
+        : defaultAppState.gridSnapEnabled,
     gridStep: getNormalizedGridStep(
       isFiniteNumber(appState.gridStep) ? appState.gridStep : DEFAULT_GRID_STEP,
     ),

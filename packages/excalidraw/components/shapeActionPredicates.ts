@@ -10,6 +10,7 @@ import {
   isLinearElement,
   isTextElement,
   hasStrokeColor,
+  hasTextInk,
   toolIsArrow,
 } from "@excalidraw/element";
 
@@ -42,6 +43,16 @@ export const canChangeStrokeColor = (
   appState: UIAppState,
   targetElements: ExcalidrawElement[],
 ) => {
+  if (
+    appState.colorLibrary &&
+    (targetElements.length
+      ? targetElements.every((element) => hasTextInk(element.type))
+      : hasTextInk(
+          appState.editingTextElement?.type ?? appState.activeTool.type,
+        ))
+  ) {
+    return false;
+  }
   let commonSelectedType: ExcalidrawElementType | null =
     targetElements[0]?.type || null;
 

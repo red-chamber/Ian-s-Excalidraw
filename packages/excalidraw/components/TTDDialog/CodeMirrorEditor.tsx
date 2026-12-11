@@ -13,6 +13,7 @@ import {
   history,
   historyKeymap,
   redo,
+  standardKeymap,
 } from "@codemirror/commands";
 import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
@@ -25,6 +26,7 @@ export interface CodeMirrorEditorProps {
   value: string;
   onChange: (value: string) => void;
   onKeyboardSubmit?: () => void;
+  essentialShortcutsOnly?: boolean;
   placeholder?: string;
   theme: Theme;
   errorLine?: number | null;
@@ -123,6 +125,7 @@ const CodeMirrorEditor = ({
   value,
   onChange,
   onKeyboardSubmit,
+  essentialShortcutsOnly,
   placeholder,
   theme,
   errorLine,
@@ -152,7 +155,11 @@ const CodeMirrorEditor = ({
             {
               key: "Mod-Enter",
               run: () => {
-                onKeyboardSubmitRef.current?.();
+                const submit = onKeyboardSubmitRef.current;
+                if (!submit) {
+                  return false;
+                }
+                submit();
                 return true;
               },
             },
@@ -165,7 +172,10 @@ const CodeMirrorEditor = ({
             }
           }),
           history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          keymap.of([
+            ...(essentialShortcutsOnly ? standardKeymap : defaultKeymap),
+            ...historyKeymap,
+          ]),
           lineNumbers(),
           EditorView.lineWrapping,
           themeCompartment.of(getThemeExtensions(theme)),

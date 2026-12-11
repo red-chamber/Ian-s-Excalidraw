@@ -1,6 +1,6 @@
 import { isDevEnv, isTestEnv } from "@excalidraw/common";
 
-import { charWidth, getLineWidth } from "./textMeasurements";
+import { charWidth, getLineWidth, measureMathText } from "./textMeasurements";
 
 import type { RenderEnvironment } from "./renderEnvironment";
 import type { FontString } from "./types";
@@ -401,6 +401,16 @@ export const wrapText = (
   maxWidth: number,
   env?: RenderEnvironment,
 ): string => {
+  const math = measureMathText(
+    text,
+    font,
+    parseFloat(font) * 1.25,
+    maxWidth,
+    env,
+  );
+  if (math) {
+    return math.text;
+  }
   return getWrappedTextLines(text, font, maxWidth, env)
     .map((line) => line.text)
     .join("\n");

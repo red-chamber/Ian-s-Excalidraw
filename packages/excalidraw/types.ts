@@ -85,6 +85,7 @@ import type { ContextMenuItems } from "./components/ContextMenu";
 import type { SnapLine } from "./snapping";
 import type { ImportedDataState } from "./data/types";
 import type { SetViewportOptions } from "./viewport";
+import type { CustomizableToolbarTool } from "./toolbarPreferences";
 
 import type { Language } from "./i18n";
 
@@ -199,9 +200,12 @@ type _CommonCanvasAppState = {
 
 export type StaticCanvasAppState = Readonly<
   _CommonCanvasAppState & {
+    openSidebar?: AppState["openSidebar"];
     shouldCacheIgnoreZoom: AppState["shouldCacheIgnoreZoom"];
     /** null indicates transparent bg */
     viewBackgroundColor: AppState["viewBackgroundColor"] | null;
+    fixedViewBackgroundColor?: AppState["fixedViewBackgroundColor"];
+    colorLibrary?: AppState["colorLibrary"];
     exportScale: AppState["exportScale"];
     selectedElementsAreBeingDragged: AppState["selectedElementsAreBeingDragged"];
     gridSize: AppState["gridSize"];
@@ -217,6 +221,7 @@ export type StaticCanvasAppState = Readonly<
 
 export type InteractiveCanvasAppState = Readonly<
   _CommonCanvasAppState & {
+    openSidebar?: AppState["openSidebar"];
     activeTool: AppState["activeTool"];
     // renderInteractiveScene
     activeEmbeddable: AppState["activeEmbeddable"];
@@ -227,7 +232,7 @@ export type InteractiveCanvasAppState = Readonly<
     newElement: AppState["newElement"];
     isBindingEnabled: AppState["isBindingEnabled"];
     isMidpointSnappingEnabled: AppState["isMidpointSnappingEnabled"];
-    gridModeEnabled: AppState["gridModeEnabled"];
+    gridSnapEnabled: boolean;
     suggestedBinding: AppState["suggestedBinding"];
     textToolHover: AppState["textToolHover"];
     isRotating: AppState["isRotating"];
@@ -302,6 +307,8 @@ export type ScrollConstraints = {
 };
 
 export interface AppState extends ElementsState {
+  /** Preserve a scene's background color across interface themes. */
+  fixedViewBackgroundColor?: boolean;
   contextMenu: {
     items: ContextMenuItems;
     top: number;
@@ -334,8 +341,8 @@ export interface AppState extends ElementsState {
    * user preference for what the wheel does: with a `trackpad` a plain wheel
    * pans; with a `mouse` a plain wheel zooms. Ctrl/cmd+wheel (how a pinch is
    * delivered) zooms with either device. Shift+wheel pans horizontally;
-   * ctrl/cmd+shift+wheel pans vertically. `auto` resolves to `trackpad` until
-   * device detection exists — see `resolveInputDevice`
+   * ctrl/cmd+shift+wheel pans vertically. `auto` follows the host default
+   * until device detection exists — see `resolveInputDevice`
    */
   inputDevice: InputDevice;
   /**
@@ -367,6 +374,10 @@ export interface AppState extends ElementsState {
     type: "selection" | "lasso";
     initialized: boolean;
   };
+  /** Tools the user explicitly moved to More tools. */
+  toolbarHiddenTools: readonly CustomizableToolbarTool[];
+  /** Tools the user explicitly placed on the toolbar. */
+  toolbarPinnedTools: readonly CustomizableToolbarTool[];
 
   // Pen handling
   penMode: boolean;
@@ -408,6 +419,8 @@ export interface AppState extends ElementsState {
     | { name: "ttd"; tab: "text-to-diagram" | "mermaid" }
     | { name: "commandPalette" }
     | { name: "settings" }
+    | { name: "customizeToolbar" }
+    | { name: "editFormula"; elementId: ExcalidrawElement["id"] }
     | { name: "elementLinkSelector"; sourceElementId: ExcalidrawElement["id"] }
     | { name: "charts"; data: Spreadsheet; rawText: string };
   /**
@@ -446,6 +459,7 @@ export interface AppState extends ElementsState {
     y: number;
   } | null;
   objectsSnapModeEnabled: boolean;
+  gridSnapEnabled: boolean;
 
   /** image cropping */
   isCropping: boolean;
@@ -477,6 +491,7 @@ export interface AppState extends ElementsState {
     stickyNoteStroke: readonly string[] | null;
     stickyNoteBackground: readonly string[] | null;
   };
+  colorLibrary: import("./colorLibrary").ColorLibrary | null;
   /** user-customized font-picker top picks (pinned via drag & drop from the
    * font picker popup). `null` means no customization (defaults are used) */
   fontTopPicks: readonly FontFamily[] | null;
@@ -927,7 +942,7 @@ export interface ExcalidrawProps {
     appState: AppState,
     files: BinaryFiles,
   ) => void;
-  onThemeChange?: (theme: Theme | "system") => void;
+  onThemeChange?: (theme: Theme) => void;
   /**
    * note: only subscribes if the props.onIncrement is defined on initial render
    */
@@ -1234,6 +1249,11 @@ export type ImageOptions = Partial<{
 export type CanvasActions = Partial<{
   changeViewBackgroundColor: boolean;
   clearCanvas: boolean;
+  copy: boolean;
+  cut: boolean;
+  duplicateSelection: boolean;
+  /** Controls the Paste menu item. Clipboard paste events can still import content. */
+  paste: boolean;
   export: false | ExportOpts;
   loadScene: boolean;
   saveToActiveFile: boolean;
@@ -1247,6 +1267,12 @@ export type CanvasActions = Partial<{
 }>;
 
 export type UIOptions = Partial<{
+  help: boolean;
+  essentialShortcutsOnly: boolean;
+  shapeTextOnly: boolean;
+  libraryColorsOnly: boolean;
+  textFontFamily: FontFamily;
+  defaultInputDevice: Exclude<InputDevice, "auto">;
   dockedSidebarBreakpoint: number;
   canvasActions: CanvasActions;
   tools: {
@@ -1331,6 +1357,7 @@ export type AppClassProperties = {
   toolDrag: App["toolDrag"];
   activeResizeHandle: App["activeResizeHandle"];
   selectionTool: App["selectionTool"];
+  actionManager: App["actionManager"];
   wrap: App["wrap"];
   modifiers: App["modifiers"];
   isToolLocked: App["isToolLocked"];
@@ -1393,6 +1420,7 @@ export type PointerDownState = Readonly<{
     allHitElements: NonDeleted<ExcalidrawElement>[];
     // This is determined on the initial pointer down event
     wasAddedToSelection: boolean;
+    toggleSelection: boolean;
     // The element an alt-click selects instead: the one below the selected
     // one, cycling through the elements under the pointer (determined on the
     // initial pointer down event)

@@ -50,6 +50,12 @@ import {
   getContainerElement,
 } from "./boundText";
 
+import {
+  getShapeTextGeometry,
+  getShapeTextLayout,
+  isShapeTextContainer,
+} from "./shapeTextBox";
+
 import type { RenderEnvironment } from "./renderEnvironment";
 
 import type { Scene } from "./Scene";
@@ -80,6 +86,20 @@ export const redrawTextBoundingBox = (
   renderEnvironment?: RenderEnvironment,
 ) => {
   const elementsMap = scene.getNonDeletedElementsMap();
+
+  if (textElement.shapeTextBox && isShapeTextContainer(container)) {
+    scene.mutateElement(
+      textElement,
+      getShapeTextLayout(
+        container,
+        textElement,
+        textElement.shapeTextBox,
+        undefined,
+        renderEnvironment,
+      ),
+    );
+    return;
+  }
 
   if (container && isStickyNoteElement(container)) {
     // the sticky fit owns both halves (label + note geometry). `textElement`
@@ -207,6 +227,19 @@ export const handleBindTextResize = (
   }
   resetOriginalContainerCache(container.id);
   const textElement = getBoundTextElement(container, elementsMap);
+  if (textElement?.shapeTextBox && isShapeTextContainer(container)) {
+    scene.mutateElement(
+      textElement,
+      getShapeTextLayout(
+        container,
+        textElement,
+        textElement.shapeTextBox,
+        undefined,
+        renderEnvironment,
+      ),
+    );
+    return;
+  }
   if (textElement && textElement.text) {
     if (!container) {
       return;
@@ -287,6 +320,13 @@ export const computeBoundTextPosition = (
   boundTextElement: ExcalidrawTextElementWithContainer,
   elementsMap: ElementsMap,
 ) => {
+  if (boundTextElement.shapeTextBox && isShapeTextContainer(container)) {
+    const { x, y } = getShapeTextGeometry(
+      container,
+      boundTextElement.shapeTextBox,
+    );
+    return { x, y };
+  }
   if (isArrowElement(container)) {
     return LinearElementEditor.getBoundTextElementPosition(
       container,
@@ -676,6 +716,9 @@ export const getBoundTextMaxWidth = (
   boundTextElement: ExcalidrawTextElement | null,
 ) => {
   const { width } = container;
+  if (boundTextElement?.shapeTextBox && isShapeTextContainer(container)) {
+    return Math.max(1, width * boundTextElement.shapeTextBox.width);
+  }
   if (isArrowElement(container)) {
     const minWidth =
       (boundTextElement?.fontSize ?? DEFAULT_FONT_SIZE) *
@@ -718,6 +761,9 @@ export const getBoundTextMaxHeight = (
   boundTextElement: ExcalidrawTextElementWithContainer,
 ) => {
   const { height } = container;
+  if (boundTextElement.shapeTextBox && isShapeTextContainer(container)) {
+    return height * boundTextElement.shapeTextBox.height;
+  }
   if (isStickyNoteElement(container)) {
     // the label body ends above the creation-date footer
     return Math.max(0, height - STICKY_NOTE_BODY_INSET_Y);

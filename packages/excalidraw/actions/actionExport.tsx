@@ -2,6 +2,8 @@ import { KEYS, THEME } from "@excalidraw/common";
 
 import { CaptureUpdateAction } from "@excalidraw/history";
 
+import { mergeLegacyShapeFills } from "@excalidraw/element";
+
 import type { ExcalidrawElement, Theme } from "@excalidraw/element/types";
 
 import { useEditorInterface } from "../components/App.context";
@@ -445,7 +447,9 @@ export const actionLoadScene = register({
         files,
       } = await loadFromJSON(appState, elements);
       return {
-        elements: loadedElements,
+        elements: app.props.UIOptions.shapeTextOnly
+          ? mergeLegacyShapeFills(loadedElements)
+          : loadedElements,
         appState: loadedAppState,
         files,
         loadFonts: true,

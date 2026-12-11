@@ -1,4 +1,8 @@
-import { getEllipseArc, isEllipseArcElement } from "@excalidraw/element";
+import {
+  getBoundTextElement,
+  getEllipseArc,
+  isEllipseArcElement,
+} from "@excalidraw/element";
 
 import { CaptureUpdateAction } from "@excalidraw/history";
 
@@ -30,7 +34,9 @@ const getSelectedWholeEllipse = (
   return selectedElements.length === 1 &&
     element.type === "ellipse" &&
     !isEllipseArcElement(element) &&
-    !element.locked
+    !element.locked &&
+    !getBoundTextElement(element, app.scene.getNonDeletedElementsMap())
+      ?.shapeTextBox
     ? element
     : null;
 };

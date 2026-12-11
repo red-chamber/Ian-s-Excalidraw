@@ -17,6 +17,7 @@ import {
   elementOverlapsWithFrame,
   getTargetFrame,
   isFrameClippable,
+  orderFilledFramesForRender,
   shouldApplyFrameClip,
 } from "@excalidraw/element";
 
@@ -30,6 +31,12 @@ import {
 import { getRenderEnvironment } from "@excalidraw/element/renderEnvironment";
 
 import { getElementAbsoluteCoords } from "@excalidraw/element";
+
+import {
+  getElementWithLibraryColors,
+  resolveLibraryColor,
+} from "../colorLibrary";
+import { ELEMENT_SELECTION_SIDEBAR } from "../elementSelectionMode";
 
 import type { RenderEnvironment } from "@excalidraw/element/renderEnvironment";
 
@@ -346,6 +353,9 @@ const _renderStaticScene = ({
   }
 
   const { renderGrid = true, isExporting } = renderConfig;
+  const showElementIds =
+    !isExporting &&
+    unsnappedAppState.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR;
   // export draws vectors, not cached bitmaps — nothing to keep on the grid
   const appState = isExporting
     ? unsnappedAppState
@@ -361,9 +371,15 @@ const _renderStaticScene = ({
     scale,
     normalizedWidth,
     normalizedHeight,
-    theme: appState.theme,
+    theme: appState.fixedViewBackgroundColor ? THEME.LIGHT : appState.theme,
     isExporting,
-    viewBackgroundColor: appState.viewBackgroundColor,
+    viewBackgroundColor:
+      appState.viewBackgroundColor === null
+        ? null
+        : resolveLibraryColor(
+            appState.colorLibrary ?? null,
+            appState.viewBackgroundColor,
+          ),
   });
 
   // Apply zoom
@@ -466,26 +482,40 @@ const _renderStaticScene = ({
   };
 
   // Paint visible elements
-  visibleElements
+  const abbreviatedGroups = new Set<string>();
+  orderFilledFramesForRender(visibleElements)
     .filter((el) => !isIframeLikeElement(el))
     .forEach((element) => {
       try {
         if (
           isTextElement(element) &&
-          element.containerId &&
-          elementsMap.has(element.containerId)
+          (showElementIds ||
+            (element.containerId && elementsMap.has(element.containerId)))
         ) {
           // will be rendered with the container
           return;
         }
 
+        if (
+          !isExporting &&
+          renderConfig.abbreviateText &&
+          isTextElement(element) &&
+          element.fontSize * appState.zoom.value < 8 &&
+          element.groupIds[0]?.startsWith("card_")
+        ) {
+          const groupId = element.groupIds[0];
+          if (abbreviatedGroups.has(groupId)) {
+            return;
+          }
+          abbreviatedGroups.add(groupId);
+        }
         const boundTextElement = getBoundTextElement(element, elementsMap);
 
         const renderState = getRenderState(element);
         withSavedContext(context, () => {
           clipElementToFrame(element, renderState);
           renderElement(
-            element,
+            getElementWithLibraryColors(element, appState.colorLibrary ?? null),
             elementsMap,
             allElementsMap,
             rc,
@@ -495,9 +525,12 @@ const _renderStaticScene = ({
             renderState,
           );
 
-          if (boundTextElement) {
+          if (boundTextElement && !showElementIds) {
             renderElement(
-              boundTextElement,
+              getElementWithLibraryColors(
+                boundTextElement,
+                appState.colorLibrary ?? null,
+              ),
               elementsMap,
               allElementsMap,
               rc,

@@ -11,6 +11,7 @@ import { woff2BrowserPlugin } from "../scripts/woff2/woff2-vite-plugins";
 
 import { APP_ROUTES } from "./app_routes";
 import { MERMAID_CHUNKS_LIST_NAME } from "./data/cacheMermaidChunks";
+import { version as appVersion } from "./package.json";
 
 import type { Plugin, Rollup } from "vite";
 
@@ -137,6 +138,8 @@ const lazyChunksPlugin = (
 });
 
 export default defineConfig(({ mode }) => {
+  const desktop = mode === "desktop";
+  const outDir = desktop ? "desktop-build" : "build";
   // To load .env variables
   const envVars = loadEnv(mode, `../`);
   // mermaid (+ its many deps & per-diagram chunks) is lazy-loaded and large,
@@ -167,7 +170,7 @@ export default defineConfig(({ mode }) => {
       conditions: ["excalidraw-source"],
     },
     build: {
-      outDir: "build",
+      outDir,
       rollupOptions: {
         output: {
           assetFileNames(chunkInfo) {
@@ -178,10 +181,6 @@ export default defineConfig(({ mode }) => {
 
             return "assets/[name]-[hash][extname]";
           },
-          // Creating separate chunk for locales except for en and percentages.json so they
-          // can be cached at runtime and not merged with
-          // app precache. en.json and percentages.json are needed for first load
-          // or fallback hence not clubbing with locales so first load followed by offline mode works fine. This is how CRA used to work too.
           manualChunks(id) {
             // Bundler runtime helpers (dynamic import preloading, CJS interop)
             // would otherwise live in the main bundle, and every lazy chunk
@@ -195,29 +194,20 @@ export default defineConfig(({ mode }) => {
               return "bundler-helpers";
             }
 
-            if (
-              id.includes("packages/excalidraw/locales") &&
-              id.match(/en.json|percentages.json/) === null
-            ) {
-              const index = id.indexOf("locales/");
-              // Taking the substring after "locales/"
-              return `locales/${id.substring(index + 8)}`;
-            }
-
             if (id.includes("@codemirror/") || id.includes("@lezer/")) {
               return "codemirror.chunk";
             }
           },
         },
       },
-      sourcemap: true,
+      sourcemap: !desktop,
       // don't auto-inline small assets (i.e. fonts hosted on CDN)
       assetsInlineLimit: 0,
     },
     plugins: [
       Sitemap({
         hostname: "https://excalidraw.com",
-        outDir: "build",
+        outDir,
         exclude: ["/404"],
         changefreq: "monthly",
         // its static in public folder
@@ -233,7 +223,7 @@ export default defineConfig(({ mode }) => {
       checker({
         typescript: true,
         eslint:
-          envVars.VITE_APP_ENABLE_ESLINT === "false"
+          desktop || envVars.VITE_APP_ENABLE_ESLINT === "false"
             ? undefined
             : { lintCommand: 'eslint "./**/*.{js,ts,tsx}"' },
         overlay: {
@@ -244,6 +234,7 @@ export default defineConfig(({ mode }) => {
       svgrPlugin(),
       ViteEjsPlugin(),
       VitePWA({
+        disable: desktop,
         registerType: "autoUpdate",
         devOptions: {
           /* set this flag to true to enable in Development mode */
@@ -261,13 +252,13 @@ export default defineConfig(({ mode }) => {
               (route) => new RegExp(`^${route}(\\?|$)`),
             ),
           ],
-          // don't precache fonts, locales and separate chunks
+          // don't precache fonts and separate chunks
           globIgnores: [
             "404.html",
             "fonts.css",
-            "**/locales/**",
             "service-worker.js",
-            "**/*.chunk-*.js",
+            "**/minimap-*.chunk-*.js",
+            "**/subset-*.chunk-*.js",
             // CodeMirrorEditor can't be assigned a `.chunk` name via
             // manualChunks because Rollup would hoist shared deps (React)
             // via a static import from the main bundle, defeating lazy
@@ -336,17 +327,6 @@ export default defineConfig(({ mode }) => {
                   // a CORS response - never an opaque one, which could be
                   // an error page
                   statuses: [200],
-                },
-              },
-            },
-            {
-              urlPattern: new RegExp("locales/[^/]+.js"),
-              handler: "CacheFirst",
-              options: {
-                cacheName: "locales",
-                expiration: {
-                  maxEntries: 50,
-                  maxAgeSeconds: 60 * 60 * 24 * 30, // <== 30 days
                 },
               },
             },
@@ -451,6 +431,11 @@ export default defineConfig(({ mode }) => {
       }),
       createHtmlPlugin({
         minify: true,
+        inject: {
+          tags: [
+            { tag: "meta", attrs: { name: "version", content: appVersion } },
+          ],
+        },
       }),
     ],
     publicDir: "../public",

@@ -2,8 +2,8 @@
 
 const fs = require("fs");
 const path = require("path");
+const { version } = require("../excalidraw-app/package.json");
 const versionFile = path.join("build", "version.json");
-const indexFile = path.join("build", "index.html");
 
 const versionDate = (date) => date.toISOString().replace(".000", "");
 
@@ -38,24 +38,11 @@ const getFullVersion = () => {
 
 const data = JSON.stringify(
   {
-    version: getFullVersion(),
+    version,
+    build: getFullVersion(),
   },
   undefined,
   2,
 );
 
 fs.writeFileSync(versionFile, data);
-
-// https://stackoverflow.com/a/14181136/8418
-fs.readFile(indexFile, "utf8", (error, data) => {
-  if (error) {
-    return console.error(error);
-  }
-  const result = data.replace(/{version}/g, getFullVersion());
-
-  fs.writeFile(indexFile, result, "utf8", (error) => {
-    if (error) {
-      return console.error(error);
-    }
-  });
-});

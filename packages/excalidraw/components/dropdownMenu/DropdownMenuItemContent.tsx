@@ -1,4 +1,5 @@
-import { useEditorInterface } from "../App.context";
+import { isEssentialShortcutLabel } from "../../keyboardPolicy";
+import { useAppProps, useEditorInterface } from "../App.context";
 
 import { Ellipsify } from "../Ellipsify";
 
@@ -18,6 +19,8 @@ const MenuItemContent = ({
   badge?: React.ReactNode;
 }) => {
   const editorInterface = useEditorInterface();
+  const essentialShortcutsOnly =
+    useAppProps()?.UIOptions.essentialShortcutsOnly;
   return (
     <>
       {icon && <div className="dropdown-menu-item__icon">{icon}</div>}
@@ -25,9 +28,11 @@ const MenuItemContent = ({
         <Ellipsify>{children}</Ellipsify>
       </div>
       {badge && <div className="dropdown-menu-item__badge">{badge}</div>}
-      {shortcut && editorInterface.formFactor !== "phone" && (
-        <div className="dropdown-menu-item__shortcut">{shortcut}</div>
-      )}
+      {shortcut &&
+        editorInterface.formFactor !== "phone" &&
+        (!essentialShortcutsOnly || isEssentialShortcutLabel(shortcut)) && (
+          <div className="dropdown-menu-item__shortcut">{shortcut}</div>
+        )}
     </>
   );
 };

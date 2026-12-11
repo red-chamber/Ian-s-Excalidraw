@@ -6,7 +6,7 @@ import { KEYS, normalizeInputColor } from "@excalidraw/common";
 import { getShortcutKey } from "../..//shortcut";
 import { useAtom } from "../../editor-jotai";
 import { t } from "../../i18n";
-import { useEditorInterface } from "../App.context";
+import { useAppProps, useEditorInterface } from "../App.context";
 import { activeEyeDropperAtom } from "../EyeDropper";
 import { eyeDropperIcon } from "../icons";
 
@@ -28,6 +28,7 @@ export const ColorInput = ({
   placeholder?: string;
 }) => {
   const editorInterface = useEditorInterface();
+  const { essentialShortcutsOnly } = useAppProps().UIOptions;
   const [innerValue, setInnerValue] = useState(color);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeSection, setActiveColorPickerSection] = useAtom(
@@ -136,9 +137,15 @@ export const ColorInput = ({
                       },
                 )
               }
-              title={`${t(
-                "labels.eyeDropper",
-              )} — ${KEYS.I.toLocaleUpperCase()} or ${getShortcutKey("Alt")} `}
+              title={
+                essentialShortcutsOnly
+                  ? t("labels.eyeDropper")
+                  : `${t(
+                      "labels.eyeDropper",
+                    )} — ${KEYS.I.toLocaleUpperCase()} or ${getShortcutKey(
+                      "Alt",
+                    )}`
+              }
             >
               {eyeDropperIcon}
             </div>

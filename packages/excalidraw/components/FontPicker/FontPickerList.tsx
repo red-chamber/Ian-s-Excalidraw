@@ -53,8 +53,6 @@ interface FontPickerListProps {
   onLeave: () => void;
   onOpen: () => void;
   onClose: () => void;
-  /** present only while the top picks are customized */
-  onResetTopPicks?: () => void;
 }
 
 /** how close (px) to the end of the list the next batch of fonts loads */
@@ -69,7 +67,6 @@ export const FontPickerList = React.memo(
     onLeave,
     onOpen,
     onClose,
-    onResetTopPicks,
   }: FontPickerListProps) => {
     const { container } = useExcalidrawContainer();
     const app = useApp();
@@ -592,8 +589,6 @@ export const FontPickerList = React.memo(
                 fontPickerTip
               )
             }
-            onReset={onResetTopPicks}
-            resetTitle={t("fontList.resetTopPicks")}
           />
         )}
       </PropertiesPopover>
@@ -601,6 +596,5 @@ export const FontPickerList = React.memo(
   },
   (prev, next) =>
     prev.selectedFontFamily === next.selectedFontFamily &&
-    prev.hoveredFontFamily === next.hoveredFontFamily &&
-    !!prev.onResetTopPicks === !!next.onResetTopPicks,
+    prev.hoveredFontFamily === next.hoveredFontFamily,
 );

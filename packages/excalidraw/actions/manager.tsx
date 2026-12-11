@@ -8,6 +8,7 @@ import type {
 } from "@excalidraw/element/types";
 
 import { trackEvent } from "../analytics";
+import { isEssentialAction, isEssentialEditorKey } from "../keyboardPolicy";
 
 import type { AppClassProperties, AppState } from "../types";
 import type {
@@ -89,19 +90,30 @@ export class ActionManager {
   private isActionBlockedByViewportTransition = (action: Action) =>
     action.navigation === true && this.app.viewport.isLockedTransitionPending;
 
+  isActionConfigured = (name: ActionName) => {
+    const canvasActions = this.app.props.UIOptions.canvasActions;
+    return (
+      !(name in canvasActions) ||
+      !!canvasActions[name as keyof typeof canvasActions]
+    );
+  };
+
   handleKeyDown(event: React.KeyboardEvent | KeyboardEvent) {
     if (!this.app.isInteractionEnabled() && !this.app.isNavigationEnabled()) {
       return false;
     }
 
-    const canvasActions = this.app.props.UIOptions.canvasActions;
+    const { essentialShortcutsOnly } = this.app.props.UIOptions;
+    if (essentialShortcutsOnly && !isEssentialEditorKey(event)) {
+      return false;
+    }
+
     const data = Object.values(this.actions)
       .sort((a, b) => (b.keyPriority || 0) - (a.keyPriority || 0))
       .filter(
         (action) =>
-          (action.name in canvasActions
-            ? canvasActions[action.name as keyof typeof canvasActions]
-            : true) &&
+          this.isActionConfigured(action.name) &&
+          (!essentialShortcutsOnly || isEssentialAction(action.name)) &&
           action.keyTest &&
           action.keyTest(
             event,
@@ -180,14 +192,10 @@ export class ActionManager {
    * @param data additional data sent to the PanelComponent
    */
   renderAction = (name: ActionName, data?: PanelComponentProps["data"]) => {
-    const canvasActions = this.app.props.UIOptions.canvasActions;
-
     if (
       this.actions[name] &&
       "PanelComponent" in this.actions[name] &&
-      (name in canvasActions
-        ? canvasActions[name as keyof typeof canvasActions]
-        : true)
+      this.isActionConfigured(name)
     ) {
       const action = this.actions[name];
       const PanelComponent = action.PanelComponent!;

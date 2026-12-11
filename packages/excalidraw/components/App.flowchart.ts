@@ -79,6 +79,9 @@ export class AppFlowchart {
       case "committed": {
         if (operation.nodes.length) {
           this.app.insertNewElements(operation.nodes);
+          for (const node of operation.nodes) {
+            this.app.text.ensureShapeTextBox(node);
+          }
         }
 
         const firstNode = operation.nodes[0];

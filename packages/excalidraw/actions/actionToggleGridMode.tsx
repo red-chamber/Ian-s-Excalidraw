@@ -3,6 +3,7 @@ import { CODES, KEYS } from "@excalidraw/common";
 import { CaptureUpdateAction } from "@excalidraw/history";
 
 import { gridIcon } from "../components/icons";
+import { isGridModeEnabled } from "../snapping";
 
 import { register } from "./register";
 
@@ -21,7 +22,6 @@ export const actionToggleGridMode = register({
       appState: {
         ...appState,
         gridModeEnabled: !this.checked!(appState),
-        objectsSnapModeEnabled: false,
       },
       captureUpdate: CaptureUpdateAction.EVENTUALLY,
     };
@@ -31,4 +31,25 @@ export const actionToggleGridMode = register({
     return props.gridModeEnabled === undefined;
   },
   keyTest: (event) => event[KEYS.CTRL_OR_CMD] && event.code === CODES.QUOTE,
+});
+
+export const actionToggleGridSnap = register({
+  name: "gridSnap",
+  label: "labels.snapToGrid",
+  trackEvent: false,
+  viewMode: true,
+  checked: (appState) =>
+    appState.gridSnapEnabled && !appState.objectsSnapModeEnabled,
+  predicate: (_elements, _appState, props, app) =>
+    isGridModeEnabled(app) && props.objectsSnapModeEnabled !== true,
+  perform(_elements, appState) {
+    const gridSnapEnabled = !this.checked!(appState);
+    return {
+      appState: {
+        gridSnapEnabled,
+        ...(gridSnapEnabled && { objectsSnapModeEnabled: false }),
+      },
+      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+    };
+  },
 });

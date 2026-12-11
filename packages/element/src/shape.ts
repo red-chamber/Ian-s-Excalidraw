@@ -197,6 +197,14 @@ function adjustRoughness(element: ExcalidrawElement): number {
   return Math.min(roughness / (maxSize < 10 ? 3 : 2), 2.5);
 }
 
+export const supportsIndependentBackground = (element: ExcalidrawElement) =>
+  element.type === "rectangle" ||
+  element.type === "ellipse" ||
+  element.type === "diamond";
+
+export const hasIndependentBackground = (element: ExcalidrawElement) =>
+  element.backgroundOpacity != null && supportsIndependentBackground(element);
+
 export const generateRoughOptions = (
   element: ExcalidrawElement,
   continuousPath = false,
@@ -229,6 +237,12 @@ export const generateRoughOptions = (
     preserveVertices:
       continuousPath || element.roughness < ROUGHNESS.cartoonist,
   };
+
+  if (hasIndependentBackground(element)) {
+    options.strokeOpacity = Math.min(100, Math.max(0, element.opacity)) / 100;
+    options.fillOpacity =
+      Math.min(100, Math.max(0, element.backgroundOpacity!)) / 100;
+  }
 
   switch (element.type) {
     case "rectangle":
@@ -409,7 +423,7 @@ const getArrowheadShapes = (
   canvasBackgroundColor: string,
   isDarkMode: boolean,
 ) => {
-  if (arrowhead === null) {
+  if (arrowhead === null || isTransparent(element.strokeColor)) {
     return [];
   }
 

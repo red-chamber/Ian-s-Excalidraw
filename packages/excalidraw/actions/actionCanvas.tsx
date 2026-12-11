@@ -17,6 +17,7 @@ import { CaptureUpdateAction } from "@excalidraw/history";
 import type { Bounds } from "@excalidraw/common";
 
 import { getDefaultAppState } from "../appState";
+import { canUseLibraryColor } from "../colorLibrary";
 import { ColorPicker } from "../components/ColorPicker/ColorPicker";
 import { IconButton } from "../components/IconButton";
 import { Tooltip } from "../components/Tooltip";
@@ -55,6 +56,12 @@ export const actionChangeViewBackgroundColor = register<Partial<AppState>>({
     );
   },
   perform: (_, appState, value) => {
+    if (
+      value?.viewBackgroundColor &&
+      !canUseLibraryColor(appState.colorLibrary, value.viewBackgroundColor)
+    ) {
+      return false;
+    }
     return {
       appState: { ...appState, ...value },
       captureUpdate: !!value?.viewBackgroundColor
@@ -110,9 +117,12 @@ export const actionClearCanvas = register({
         gridSize: appState.gridSize,
         gridStep: appState.gridStep,
         gridModeEnabled: appState.gridModeEnabled,
+        gridSnapEnabled: appState.gridSnapEnabled,
         stats: appState.stats,
         colorTopPicks: appState.colorTopPicks,
         fontTopPicks: appState.fontTopPicks,
+        toolbarHiddenTools: appState.toolbarHiddenTools,
+        toolbarPinnedTools: appState.toolbarPinnedTools,
         activeTool:
           appState.activeTool.type === "image"
             ? {

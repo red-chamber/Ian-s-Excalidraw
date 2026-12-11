@@ -179,7 +179,7 @@ export const bindOrUnbindBindingElement = (
     | "isMidpointSnappingEnabled"
     | "selectedLinearElement"
     | "zoom"
-  >,
+  > & { objectsSnapModeEnabled?: boolean },
   opts?: {
     newArrow?: boolean;
     altKey?: boolean;
@@ -214,6 +214,7 @@ export const bindOrUnbindBindingElement = (
     scene,
     appState.zoom,
     isMidpointSnappingEnabled,
+    appState.objectsSnapModeEnabled,
   );
   bindOrUnbindBindingElementEdge(
     arrow,
@@ -222,6 +223,7 @@ export const bindOrUnbindBindingElement = (
     scene,
     appState.zoom,
     isMidpointSnappingEnabled,
+    appState.objectsSnapModeEnabled,
   );
   if (start.focusPoint || end.focusPoint) {
     // If the strategy dictates a focus point override, then
@@ -267,6 +269,7 @@ const bindOrUnbindBindingElementEdge = (
   scene: Scene,
   zoom: ElementsState["zoom"],
   isMidpointSnappingEnabled = true,
+  snapToEdge = false,
 ): void => {
   // Bound ends always snap to the outline: Ctrl (binding disabled) leaves
   // the dragged end unbound, and only a new elbow arrow's non-dragged start
@@ -285,6 +288,7 @@ const bindOrUnbindBindingElementEdge = (
       focusPoint,
       true,
       isMidpointSnappingEnabled,
+      snapToEdge,
     );
   }
 };
@@ -1279,6 +1283,7 @@ export const bindBindingElement = (
   focusPoint?: GlobalPoint,
   shouldSnapToOutline = true,
   isMidpointSnappingEnabled = true,
+  snapToEdge = false,
 ): void => {
   const elementsMap = scene.getNonDeletedElementsMap();
 
@@ -1298,6 +1303,7 @@ export const bindBindingElement = (
         zoom,
         shouldSnapToOutline,
         isMidpointSnappingEnabled,
+        snapToEdge,
       ),
     };
   } else {
@@ -1314,6 +1320,9 @@ export const bindBindingElement = (
     };
   }
 
+  if (snapToEdge && mode === "orbit") {
+    binding.snapToEdge = true;
+  }
   applyBinding(arrow, hoveredElement, binding, startOrEnd, scene);
 };
 
@@ -1550,7 +1559,7 @@ export const reanchorBindingsToOutline = (
       const startOrEndName = startOrEnd === "startBinding" ? "start" : "end";
 
       if (isElbowArrow(element) && binding.mode !== "inside") {
-        if (!byBinding) {
+        if (!byBinding || binding.snapToEdge) {
           updates[startOrEnd] = {
             ...binding,
             ...calculateFixedPointForElbowArrowBinding(
@@ -1559,6 +1568,9 @@ export const reanchorBindingsToOutline = (
               startOrEndName,
               elementsMap,
               zoom,
+              true,
+              !binding.snapToEdge,
+              binding.snapToEdge,
             ),
           };
           continue;
@@ -2133,8 +2145,8 @@ const snapElbowArrowPointToEllipseArcOutline = (
   element: ExcalidrawEllipseArcElement,
   aabb: Bounds,
   elementsMap: ElementsMap,
+  bindingGap = getBindingGap(element),
 ): GlobalPoint | null => {
-  const bindingGap = getBindingGap(element);
   const reach = Math.max(element.width, element.height) * 2 + bindingGap * 2;
   const center = getCenterForBounds(aabb);
 
@@ -2179,6 +2191,7 @@ export const bindPointToSnapToElementOutline = (
   zoom: ElementsState["zoom"],
   customIntersector?: LineSegment<GlobalPoint>,
   isMidpointSnappingEnabled = true,
+  snapToEdge = false,
 ): GlobalPoint => {
   const elbowed = isElbowArrow(arrowElement);
   const point = LinearElementEditor.getPointAtIndexGlobalCoordinates(
@@ -2209,7 +2222,7 @@ export const bindPointToSnapToElementOutline = (
           startOrEnd === "start" ? 1 : -2,
           elementsMap,
         );
-  const bindingGap = getBindingGap(bindableElement);
+  const bindingGap = snapToEdge ? 0 : getBindingGap(bindableElement);
   const aabb = aabbForElement(bindableElement, elementsMap);
   const bindableCenter = getCenterForBounds(aabb);
 
@@ -2220,6 +2233,7 @@ export const bindPointToSnapToElementOutline = (
       bindableElement,
       aabb,
       elementsMap,
+      bindingGap,
     );
   } else if (elbowed) {
     const snap = isMidpointSnappingEnabled
@@ -2280,7 +2294,7 @@ export const bindPointToSnapToElementOutline = (
         bindableElement,
         elementsMap,
         anotherIntersector,
-        BASE_BINDING_GAP,
+        snapToEdge ? 0 : BASE_BINDING_GAP,
       ).sort(byDistanceToResolved)[0];
     }
   } else {
@@ -2597,7 +2611,10 @@ export const updateBoundPoint = (
       otherBindable,
       elementsMap,
       intersector,
-      getBindingGap(otherBindable),
+      arrow[startOrEnd === "startBinding" ? "endBinding" : "startBinding"]
+        ?.snapToEdge
+        ? 0
+        : getBindingGap(otherBindable),
     ).sort(
       (a, b) => pointDistanceSq(a, focusPoint) - pointDistanceSq(b, focusPoint),
     )[0];
@@ -2607,12 +2624,21 @@ export const updateBoundPoint = (
       bindableElement,
       elementsMap,
       intersector,
-      getBindingGap(bindableElement),
+      binding.snapToEdge ? 0 : getBindingGap(bindableElement),
     ).sort(
       (a, b) =>
         pointDistanceSq(a, otherFocusPointOrArrowPoint) -
         pointDistanceSq(b, otherFocusPointOrArrowPoint),
     )[0];
+  if (binding.snapToEdge && outlinePoint) {
+    return LinearElementEditor.createPointAt(
+      arrow,
+      elementsMap,
+      outlinePoint[0],
+      outlinePoint[1],
+      null,
+    );
+  }
   const startHasArrowhead = arrow.startArrowhead !== null;
   const endHasArrowhead = arrow.endArrowhead !== null;
   const resolvedTarget =
@@ -2699,6 +2725,7 @@ export const calculateFixedPointForElbowArrowBinding = (
   zoom: ElementsState["zoom"],
   shouldSnapToOutline = true,
   isMidpointSnappingEnabled = true,
+  snapToEdge = false,
 ): { fixedPoint: FixedPoint } => {
   const bounds = [
     hoveredElement.x,
@@ -2715,6 +2742,7 @@ export const calculateFixedPointForElbowArrowBinding = (
         zoom,
         undefined,
         isMidpointSnappingEnabled,
+        snapToEdge,
       )
     : LinearElementEditor.getPointAtIndexGlobalCoordinates(
         linearElement,
@@ -2755,6 +2783,63 @@ export const calculateFixedPointForElbowArrowBinding = (
         Math.max(hoveredElement.height, sizeFloor),
     ]),
   };
+};
+
+/** Existing orbit connectors were routed with a gap before edge snapping. */
+export const snapExistingElbowBindingsToEdges = (
+  elements: readonly ExcalidrawElement[],
+  zoom: ElementsState["zoom"],
+): readonly ExcalidrawElement[] => {
+  const elementsMap = arrayToMap(elements);
+  let changed = false;
+  const nextElements = elements.map((arrow) => {
+    if (
+      !isElbowArrow(arrow) ||
+      !isNonDeletedElement(arrow) ||
+      arrow.points.length < 2
+    ) {
+      return arrow;
+    }
+    const updates: Pick<
+      ElementUpdate<ExcalidrawElbowArrowElement>,
+      "startBinding" | "endBinding"
+    > = {};
+    for (const end of ["start", "end"] as const) {
+      const field = end === "start" ? "startBinding" : "endBinding";
+      const binding = arrow[field];
+      const target = binding && elementsMap.get(binding.elementId);
+      if (
+        binding?.mode === "orbit" &&
+        !binding.snapToEdge &&
+        isBindableElement(target) &&
+        !target.isDeleted
+      ) {
+        updates[field] = {
+          ...binding,
+          ...calculateFixedPointForElbowArrowBinding(
+            arrow,
+            target,
+            end,
+            elementsMap,
+            zoom,
+            true,
+            false,
+            true,
+          ),
+          snapToEdge: true,
+        };
+      }
+    }
+    if (!updates.startBinding && !updates.endBinding) {
+      return arrow;
+    }
+    changed = true;
+    return mutateElement({ ...arrow }, elementsMap, {
+      ...updates,
+      points: arrow.points,
+    });
+  });
+  return changed ? nextElements : elements;
 };
 
 export const calculateFixedPointForNonElbowArrowBinding = (

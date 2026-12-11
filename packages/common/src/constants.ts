@@ -224,6 +224,17 @@ export const createProviderFontFamily = (
   familyName: string,
 ): CustomFontFamily => `${providerId}${FONT_PROVIDER_SEPARATOR}${familyName}`;
 
+export const LOCAL_FONT_PROVIDER = "local";
+
+export const localFontFamily = (name: string): CustomFontFamily =>
+  createProviderFontFamily(LOCAL_FONT_PROVIDER, name);
+
+export const getLocalFontName = (family: FontFamily): string | null => {
+  const parsed =
+    typeof family === "string" ? parseProviderFontFamily(family) : null;
+  return parsed?.providerId === LOCAL_FONT_PROVIDER ? parsed.familyName : null;
+};
+
 const CSS_FONT_FAMILY_PREFIX = "xf-";
 const CSS_FONT_FAMILY_SLUG_LENGTH = 40;
 

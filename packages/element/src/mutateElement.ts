@@ -47,6 +47,7 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
     isMidpointSnappingEnabled?: boolean;
     startInside?: boolean;
     endInside?: boolean;
+    snapToEdge?: boolean;
   },
 ) => {
   let didChange = false;
@@ -133,6 +134,9 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
   }
 
   if (
+    (element.backgroundOpacity !== undefined &&
+      updates.opacity !== undefined) ||
+    updates.backgroundOpacity !== undefined ||
     typeof updates.height !== "undefined" ||
     typeof updates.width !== "undefined" ||
     typeof fileId != "undefined" ||

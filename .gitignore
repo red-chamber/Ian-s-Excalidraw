@@ -12,6 +12,7 @@
 *.log
 *.tgz
 build
+excalidraw-app/desktop-build/
 dist
 firebase
 logs

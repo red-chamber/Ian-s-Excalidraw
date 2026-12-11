@@ -52,6 +52,10 @@ export * from "./textElement";
 export * from "./boundText";
 export * from "./textMeasurements";
 export * from "./textWrapping";
+export * from "./mathSpans";
+export * from "./mathText";
+export * from "./mathTextRender";
+export * from "./textStyles";
 export * from "./transform";
 export * from "./transformHandles";
 export * from "./typeChecks";
@@ -61,3 +65,5 @@ export * from "./arrowStacking";
 export * from "./arrows/helpers";
 export * from "./arrowheads";
 export * from "./convertToShape";
+
+export * from "./shapeTextBox";

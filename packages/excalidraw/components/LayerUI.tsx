@@ -28,6 +28,11 @@ import { TunnelsContext, useInitializeTunnels } from "../context/tunnels";
 import { UIAppStateContext } from "../context/ui-appState";
 import { useAtom, useAtomValue } from "../editor-jotai";
 import { useToolbarFolding } from "../hooks/useToolbarFolding";
+import {
+  getDefaultMoreTools,
+  getPrimarySelectionTool,
+  isToolbarToolAvailable,
+} from "../toolbarPreferences";
 
 import { t } from "../i18n";
 import { getScrollToContentState, getSelectedElements } from "../scene";
@@ -67,6 +72,7 @@ import { TTDDialog } from "./TTDDialog/TTDDialog";
 import { Stats } from "./Stats";
 import ElementLinkDialog from "./ElementLinkDialog";
 import { ErrorDialog } from "./ErrorDialog";
+import { FormulaDialog } from "./FormulaDialog";
 import { EyeDropper, activeEyeDropperAtom } from "./EyeDropper";
 import { HelpButton } from "./HelpButton";
 import { FloatingStatusStack } from "./regions/FloatingStatusStack";
@@ -78,6 +84,9 @@ import { JSONExportDialog } from "./JSONExportDialog";
 import { LaserPointerButton } from "./LaserPointerButton";
 import { Toast } from "./Toast";
 import { Toolbar } from "./Toolbar";
+import { ToolbarCustomizationDialog } from "./ToolbarCustomizationDialog";
+import { ElementSelectionSidebar } from "./ElementSelectionSidebar";
+import { ELEMENT_SELECTION_SIDEBAR } from "../elementSelectionMode";
 import {
   ViewportStatusBadge,
   ViewportStatusBorder,
@@ -147,7 +156,7 @@ const DefaultMainMenu: React.FC<{
         <MainMenu.DefaultItems.Socials />
       </MainMenu.Group>
       <MainMenu.Separator />
-      <MainMenu.DefaultItems.ToggleTheme allowSystemTheme={false} />
+      <MainMenu.DefaultItems.ToggleTheme />
       <MainMenu.DefaultItems.ChangeCanvasBackground />
     </MainMenu>
   );
@@ -191,16 +200,40 @@ const LayerUI = ({
   const appProps = useAppProps();
   const stylesPanelMode = useStylesPanelMode();
   const isCompactStylesPanel = stylesPanelMode === "compact";
+  const { toolbarPinnedTools, toolbarHiddenTools } = appState;
+  const primarySelectionTool = getPrimarySelectionTool(appState);
+  const imageAvailable = isToolbarToolAvailable(app, "image");
+  const magicframeAvailable = isToolbarToolAvailable(app, "magicframe");
+  const extraToolbarTools = React.useMemo(
+    () =>
+      getDefaultMoreTools(stylesPanelMode, primarySelectionTool).filter(
+        (type) =>
+          toolbarPinnedTools.includes(type) &&
+          !toolbarHiddenTools.includes(type) &&
+          (type !== "image" || imageAvailable) &&
+          (type !== "magicframe" || magicframeAvailable),
+      ),
+    [
+      stylesPanelMode,
+      primarySelectionTool,
+      toolbarPinnedTools,
+      toolbarHiddenTools,
+      imageAvailable,
+      magicframeAvailable,
+    ],
+  );
 
   const regionColumnsRef = React.useRef<HTMLDivElement>(null);
-  const toolbarFoldedCount = useToolbarFolding(
+  const foldedToolbarTools = useToolbarFolding(
     regionColumnsRef,
     // the desktop regions (and the toolbar in them) are rendered
     editorInterface.formFactor !== "phone" &&
       defaultUIEnabled &&
       !appState.viewModeEnabled &&
       appState.openDialog?.name !== "elementLinkSelector",
-    stylesPanelMode,
+    isCompactStylesPanel,
+    toolbarHiddenTools,
+    extraToolbarTools,
   );
   const tunnels = useInitializeTunnels();
 
@@ -369,7 +402,9 @@ const LayerUI = ({
    */
   const renderUIRegions = () => {
     const shouldRenderSelectedShapeActions =
-      defaultUIEnabled && showSelectedShapeActions(appState, elements);
+      defaultUIEnabled &&
+      !app.props.UIOptions.shapeTextOnly &&
+      showSelectedShapeActions(appState, elements);
 
     const shouldShowStats =
       defaultUIEnabled &&
@@ -484,11 +519,11 @@ const LayerUI = ({
                             app={app}
                             appState={appState}
                             setAppState={setAppState}
-                            UIOptions={UIOptions}
                             onPenModeToggle={onPenModeToggle}
                             onLockToggle={onLockToggle}
                             heading={heading}
-                            foldedCount={toolbarFoldedCount}
+                            foldedTools={foldedToolbarTools}
+                            extraToolbarTools={extraToolbarTools}
                           />
                           {isCollaborating && (
                             <Island
@@ -685,10 +720,10 @@ const LayerUI = ({
                         "help",
                         100,
                         <div style={{ position: "relative" }}>
-                          {renderWelcomeScreen && (
+                          {renderWelcomeScreen && UIOptions.help !== false && (
                             <tunnels.WelcomeScreenHelpHintTunnel.Out />
                           )}
-                          {defaultUIEnabled && (
+                          {defaultUIEnabled && UIOptions.help !== false && (
                             <HelpButton
                               onClick={() =>
                                 actionManager.executeAction(actionShortcuts)
@@ -759,6 +794,9 @@ const LayerUI = ({
       return null;
     }
 
+    if (appState.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR) {
+      return <ElementSelectionSidebar />;
+    }
     return (
       <DefaultSidebar
         __fallback
@@ -818,6 +856,12 @@ const LayerUI = ({
           MainMenu.DefaultItems. */}
       <DefaultOverwriteConfirmDialog />
       {appState.openDialog?.name === "ttd" && <TTDDialog __fallback />}
+      {appState.openDialog?.name === "editFormula" && (
+        <FormulaDialog elementId={appState.openDialog.elementId} />
+      )}
+      {appState.openDialog?.name === "customizeToolbar" && (
+        <ToolbarCustomizationDialog />
+      )}
       {/* ------------------------------------------------------------------ */}
 
       {defaultUIEnabled && appState.isLoading && <LoadingMessage delay={250} />}
@@ -889,7 +933,7 @@ const LayerUI = ({
             }}
           />
         )}
-      {appState.openDialog?.name === "help" && (
+      {appState.openDialog?.name === "help" && UIOptions.help !== false && (
         <HelpDialog
           onClose={() => {
             setAppState({ openDialog: null });

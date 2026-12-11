@@ -2454,12 +2454,11 @@ describe("FontPicker", () => {
       expect(tip.querySelector(".host-tip")).not.toBe(null);
       expect(tip.textContent).not.toContain("drag any font");
 
-      // the editor's reset link stays next to it
       act(() => {
         API.setAppState({ fontTopPicks: [FONT_FAMILY.Nunito] });
       });
       await waitFor(() =>
-        expect(tip.textContent).toBe("Fonts are set by your team · Reset"),
+        expect(tip.textContent).toBe("Fonts are set by your team"),
       );
     });
 
@@ -2471,30 +2470,23 @@ describe("FontPicker", () => {
       ).toBe("");
     });
 
-    it("resets customized picks from the tip's reset link", async () => {
+    it("keeps customized picks without adding a reset control", async () => {
       await openFontPicker();
 
       const getResetLink = () =>
         document.querySelector<HTMLElement>(
           ".FontPicker__tip .top-picks-dnd__tip-reset",
         );
-      // nothing to reset while the picks are the defaults
       expect(getResetLink()).toBe(null);
 
+      const picks = [FONT_FAMILY["Lilita One"], FONT_FAMILY.Nunito];
       act(() => {
-        API.setAppState({
-          fontTopPicks: [FONT_FAMILY["Lilita One"], FONT_FAMILY.Nunito],
-        });
-      });
-      await waitFor(() => expect(getResetLink()).not.toBe(null));
-
-      act(() => {
-        getResetLink()!.click();
+        API.setAppState({ fontTopPicks: picks });
       });
 
-      expect(h.state.fontTopPicks).toBe(null);
+      expect(h.state.fontTopPicks).toEqual(picks);
       expect(h.state.openPopup).toBe("fontFamily");
-      await waitFor(() => expect(getResetLink()).toBe(null));
+      expect(getResetLink()).toBe(null);
     });
   });
 });

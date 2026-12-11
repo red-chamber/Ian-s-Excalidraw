@@ -73,11 +73,13 @@ export const importFromLocalStorage = () => {
   return { elements, appState };
 };
 
+// Web Storage stores strings as UTF-16, with two bytes per code unit.
+const getStoredStringSize = (value: string | null) => (value?.length ?? 0) * 2;
+
 export const getElementsStorageSize = () => {
   try {
     const elements = localStorage.getItem(STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS);
-    const elementsSize = elements?.length || 0;
-    return elementsSize;
+    return getStoredStringSize(elements);
   } catch (error: any) {
     console.error(error);
     return 0;
@@ -89,10 +91,11 @@ export const getTotalStorageSize = () => {
     const appState = localStorage.getItem(STORAGE_KEYS.LOCAL_STORAGE_APP_STATE);
     const collab = localStorage.getItem(STORAGE_KEYS.LOCAL_STORAGE_COLLAB);
 
-    const appStateSize = appState?.length || 0;
-    const collabSize = collab?.length || 0;
-
-    return appStateSize + collabSize + getElementsStorageSize();
+    return (
+      getStoredStringSize(appState) +
+      getStoredStringSize(collab) +
+      getElementsStorageSize()
+    );
   } catch (error: any) {
     console.error(error);
     return 0;

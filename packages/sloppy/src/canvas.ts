@@ -26,6 +26,9 @@ export class RoughCanvas {
       switch (drawing.type) {
         case "path":
           ctx.save();
+          if (o.strokeOpacity !== undefined) {
+            ctx.globalAlpha *= o.strokeOpacity;
+          }
           ctx.strokeStyle = o.stroke === "none" ? "transparent" : o.stroke;
           ctx.lineWidth = o.strokeWidth;
           if (o.strokeLineDash) {
@@ -39,6 +42,9 @@ export class RoughCanvas {
           break;
         case "fillPath": {
           ctx.save();
+          if (o.fillOpacity !== undefined) {
+            ctx.globalAlpha *= o.fillOpacity;
+          }
           ctx.fillStyle = o.fill || "";
           const fillRule: CanvasFillRule =
             drawable.shape === "curve" ||
@@ -72,6 +78,9 @@ export class RoughCanvas {
     }
     if (o.fillLineDashOffset) {
       ctx.lineDashOffset = o.fillLineDashOffset;
+    }
+    if (o.fillOpacity !== undefined) {
+      ctx.globalAlpha *= o.fillOpacity;
     }
     ctx.strokeStyle = o.fill || "";
     ctx.lineWidth = fweight;

@@ -85,7 +85,10 @@ export class AppWheel {
       (isWheelButtonHeld ||
         (!event.shiftKey &&
           (hasZoomModifier ||
-            resolveInputDevice(this.app.state.inputDevice) === "mouse")));
+            resolveInputDevice(
+              this.app.state.inputDevice,
+              this.app.props.UIOptions.defaultInputDevice,
+            ) === "mouse")));
     if (shouldZoom) {
       this.zoomBy(deltaY);
       return;

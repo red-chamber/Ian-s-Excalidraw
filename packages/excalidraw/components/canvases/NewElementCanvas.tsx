@@ -4,6 +4,7 @@ import type { NonDeletedSceneElementsMap } from "@excalidraw/element/types";
 
 import type { RoughCanvas } from "@excalidraw/sloppy";
 
+import { getElementWithLibraryColors } from "../../colorLibrary";
 import { isRenderThrottlingEnabled } from "../../reactUtils";
 import { renderNewElementScene } from "../../renderer/renderNewElementScene";
 
@@ -35,7 +36,10 @@ const NewElementCanvas = (props: NewElementCanvasProps) => {
       {
         canvas: canvasRef.current,
         scale: props.scale,
-        newElement: props.newElement,
+        newElement: getElementWithLibraryColors(
+          props.newElement,
+          props.appState.colorLibrary,
+        ),
         elementsMap: props.elementsMap,
         allElementsMap: props.allElementsMap,
         rc: props.rc,

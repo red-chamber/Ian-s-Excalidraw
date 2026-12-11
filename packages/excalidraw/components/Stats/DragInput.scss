@@ -84,4 +84,55 @@
       box-shadow: none;
     }
   }
+
+  .drag-input-container--stepper {
+    gap: 0.25rem;
+
+    .drag-input-label {
+      width: auto;
+      white-space: nowrap;
+    }
+
+    .drag-input-field {
+      background: var(--color-surface-high);
+      border-radius: var(--border-radius-md);
+    }
+
+    .drag-input {
+      padding-inline: 0.25rem;
+      text-align: center;
+    }
+
+    .drag-input-stepper {
+      display: grid;
+      border-radius: var(--border-radius-md);
+      background: var(--color-surface-primary-container);
+
+      button {
+        display: grid;
+        place-items: center;
+        width: 1.5rem;
+        height: 1rem;
+        padding: 0;
+        color: var(--color-on-primary-container);
+        background: transparent;
+        border: 0;
+        border-radius: var(--border-radius-md);
+        cursor: pointer;
+
+        &:hover {
+          background: var(--button-hover-bg);
+        }
+
+        &:first-child svg {
+          transform: rotate(180deg);
+        }
+
+        svg {
+          width: 0.75rem;
+          height: 0.75rem;
+        }
+      }
+    }
+  }
 }

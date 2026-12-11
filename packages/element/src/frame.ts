@@ -1,4 +1,4 @@
-import { arrayToMap, type Bounds } from "@excalidraw/common";
+import { arrayToMap, isTransparent, type Bounds } from "@excalidraw/common";
 import {
   isPointWithinBounds,
   pointFrom,
@@ -23,7 +23,7 @@ import {
   boundsContainBounds,
   elementsOverlappingBBox,
 } from "./bounds";
-import { mutateElement } from "./mutateElement";
+import { mutateElement, newElementWith } from "./mutateElement";
 import { getBoundTextElement, getContainerElement } from "./boundText";
 import { syncMovedIndices } from "./fractionalIndex";
 import { LinearElementEditor } from "./linearElementEditor";
@@ -50,6 +50,86 @@ import type {
   NonDeletedExcalidrawElement,
 } from "./types";
 import type { ElementsState } from "./types";
+
+export const mergeLegacyFrameBackgrounds = (
+  elements: readonly ExcalidrawElement[],
+): readonly ExcalidrawElement[] => {
+  const byId = arrayToMap(elements);
+  const replacements = new Map<string, ExcalidrawElement>();
+  for (const frame of elements) {
+    if (
+      frame.type !== "frame" ||
+      frame.isDeleted ||
+      !isTransparent(frame.backgroundColor)
+    ) {
+      continue;
+    }
+    // The canvas converter emitted a locked inset rectangle with this ID.
+    const tint = byId.get(`${frame.id}_tint`);
+    if (
+      tint?.type !== "rectangle" ||
+      tint.isDeleted ||
+      tint.frameId !== frame.id ||
+      !tint.locked ||
+      tint.angle ||
+      tint.groupIds.length ||
+      tint.boundElements?.length ||
+      tint.link ||
+      tint.fillStyle !== "solid" ||
+      tint.x !== frame.x + 1 ||
+      tint.y !== frame.y + 1 ||
+      tint.width !== frame.width - 2 ||
+      tint.height !== frame.height - 2
+    ) {
+      continue;
+    }
+    replacements.set(
+      frame.id,
+      newElementWith(frame, {
+        backgroundColor: tint.backgroundColor,
+        strokeColor: tint.strokeColor,
+      }),
+    );
+    replacements.set(tint.id, newElementWith(tint, { isDeleted: true }));
+  }
+  return replacements.size
+    ? elements.map((element) => replacements.get(element.id) ?? element)
+    : elements;
+};
+
+/** Filled frames need to paint before their contents regardless of scene order. */
+export const orderFilledFramesForRender = <
+  T extends NonDeletedExcalidrawElement,
+>(
+  elements: readonly T[],
+): readonly T[] => {
+  const filledFrames = new Map<string, T>();
+  for (const element of elements) {
+    if (element.type === "frame" && !isTransparent(element.backgroundColor)) {
+      filledFrames.set(element.id, element);
+    }
+  }
+  if (!filledFrames.size) {
+    return elements;
+  }
+
+  const ordered: T[] = [];
+  const paintedFrames = new Set<string>();
+  for (const element of elements) {
+    const parent = element.frameId && filledFrames.get(element.frameId);
+    if (parent && !paintedFrames.has(parent.id)) {
+      ordered.push(parent);
+      paintedFrames.add(parent.id);
+    }
+    if (!paintedFrames.has(element.id)) {
+      ordered.push(element);
+      if (filledFrames.has(element.id)) {
+        paintedFrames.add(element.id);
+      }
+    }
+  }
+  return ordered;
+};
 
 // --------------------------- Frame State ------------------------------------
 export const bindElementsToFramesAfterDuplication = (

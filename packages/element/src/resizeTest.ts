@@ -38,6 +38,9 @@ import type {
 } from "./types";
 import type { ElementsState } from "./types";
 
+// Include the selection stroke while leaving room to drag from inside the shape.
+const SELECTION_STROKE_HALF_WIDTH = 0.5;
+
 const isInsideTransformHandle = (
   transformHandle: TransformHandle,
   x: number,
@@ -57,6 +60,7 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
   zoom: Zoom,
   pointerType: PointerType,
   editorInterface: EditorInterface,
+  alignToBounds = false,
 ): MaybeTransformHandleType => {
   if (!appState.selectedElementIds[element.id]) {
     return false;
@@ -68,7 +72,8 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
       zoom,
       elementsMap,
       pointerType,
-      getOmitSidesForEditorInterface(editorInterface),
+      getOmitSidesForEditorInterface(editorInterface, alignToBounds),
+      alignToBounds,
     );
 
   if (
@@ -101,14 +106,14 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
 
     // do not resize from the sides for linear elements with only two points
     if (!(isLinearElement(element) && element.points.length <= 2)) {
-      const SPACING = isImageElement(element)
+      const threshold = SIDE_RESIZING_THRESHOLD / zoom.value;
+      const spacing = isImageElement(element)
         ? 0
-        : SIDE_RESIZING_THRESHOLD / zoom.value;
-      const ZOOMED_SIDE_RESIZING_THRESHOLD =
-        SIDE_RESIZING_THRESHOLD / zoom.value;
+        : threshold -
+          (alignToBounds ? SELECTION_STROKE_HALF_WIDTH / zoom.value : 0);
       const sides = getSelectionBorders(
-        pointFrom(x1 - SPACING, y1 - SPACING),
-        pointFrom(x2 + SPACING, y2 + SPACING),
+        pointFrom(x1 - spacing, y1 - spacing),
+        pointFrom(x2 + spacing, y2 + spacing),
         pointFrom(cx, cy),
         element.angle,
       );
@@ -119,7 +124,7 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
           pointOnLineSegment(
             pointFrom(x, y),
             side as LineSegment<Point>,
-            ZOOMED_SIDE_RESIZING_THRESHOLD,
+            threshold,
           )
         ) {
           return dir as TransformHandleType;
@@ -140,6 +145,7 @@ export const getElementWithTransformHandleType = (
   pointerType: PointerType,
   elementsMap: ElementsMap,
   editorInterface: EditorInterface,
+  alignToBounds = false,
 ) => {
   return elements.reduce((result, element) => {
     if (result) {
@@ -154,6 +160,7 @@ export const getElementWithTransformHandleType = (
       zoom,
       pointerType,
       editorInterface,
+      alignToBounds,
     );
     return transformHandleType ? { element, transformHandleType } : null;
   }, null as { element: NonDeletedExcalidrawElement; transformHandleType: MaybeTransformHandleType } | null);
@@ -168,13 +175,17 @@ export const getTransformHandleTypeFromCoords = <
   zoom: Zoom,
   pointerType: PointerType,
   editorInterface: EditorInterface,
+  alignToBounds = false,
 ): MaybeTransformHandleType => {
   const transformHandles = getTransformHandlesFromCoords(
     [x1, y1, x2, y2, (x1 + x2) / 2, (y1 + y2) / 2],
     0 as Radians,
     zoom,
     pointerType,
-    getOmitSidesForEditorInterface(editorInterface),
+    getOmitSidesForEditorInterface(editorInterface, alignToBounds),
+    alignToBounds ? 0 : undefined,
+    alignToBounds ? 0 : undefined,
+    alignToBounds,
   );
 
   const found = Object.keys(transformHandles).find((key) => {
@@ -194,11 +205,14 @@ export const getTransformHandleTypeFromCoords = <
     const cx = (x1 + x2) / 2;
     const cy = (y1 + y2) / 2;
 
-    const SPACING = SIDE_RESIZING_THRESHOLD / zoom.value;
+    const threshold = SIDE_RESIZING_THRESHOLD / zoom.value;
+    const spacing =
+      threshold -
+      (alignToBounds ? SELECTION_STROKE_HALF_WIDTH / zoom.value : 0);
 
     const sides = getSelectionBorders(
-      pointFrom(x1 - SPACING, y1 - SPACING),
-      pointFrom(x2 + SPACING, y2 + SPACING),
+      pointFrom(x1 - spacing, y1 - spacing),
+      pointFrom(x2 + spacing, y2 + spacing),
       pointFrom(cx, cy),
       0 as Radians,
     );
@@ -209,7 +223,7 @@ export const getTransformHandleTypeFromCoords = <
         pointOnLineSegment(
           pointFrom(scenePointerX, scenePointerY),
           side as LineSegment<Point>,
-          SPACING,
+          threshold,
         )
       ) {
         return dir as TransformHandleType;

@@ -158,7 +158,10 @@ const InteractiveCanvas = (props: InteractiveCanvasProps) => {
       selectedElements: props.selectedElements,
       allElementsMap: props.allElementsMap,
       scale: props.scale,
-      appState: props.appState,
+      appState: {
+        ...props.appState,
+        gridSnapEnabled: props.app.getEffectiveGridSize() !== null,
+      },
       renderConfig: {
         remotePointerViewportCoords,
         remotePointerButton,
@@ -249,6 +252,7 @@ const getRelevantAppStateProps = (
   width: appState.width,
   height: appState.height,
   viewModeEnabled: appState.viewModeEnabled,
+  openSidebar: appState.openSidebar,
   activeTool: appState.activeTool,
   openDialog: appState.openDialog,
   editingGroupId: appState.editingGroupId,
@@ -264,7 +268,10 @@ const getRelevantAppStateProps = (
   newElement: appState.newElement,
   isBindingEnabled: appState.isBindingEnabled,
   isMidpointSnappingEnabled: appState.isMidpointSnappingEnabled,
-  gridModeEnabled: appState.gridModeEnabled,
+  gridSnapEnabled:
+    appState.gridModeEnabled &&
+    appState.gridSnapEnabled &&
+    !appState.objectsSnapModeEnabled,
   suggestedBinding: appState.suggestedBinding,
   textToolHover: appState.textToolHover,
   isRotating: appState.isRotating,

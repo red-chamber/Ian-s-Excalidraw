@@ -22,6 +22,8 @@ export interface Options {
   bowing?: number;
   stroke?: string;
   strokeWidth?: number;
+  strokeOpacity?: number;
+  fillOpacity?: number;
   curveFitting?: number;
   curveTightness?: number;
   curveStepCount?: number;

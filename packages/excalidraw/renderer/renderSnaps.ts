@@ -38,7 +38,14 @@ export const renderSnaps = (
   context.translate(appState.scrollX, appState.scrollY);
 
   for (const snapLine of appState.snapLines) {
-    if (snapLine.type === "pointer") {
+    if (snapLine.type === "edge") {
+      context.save();
+      context.lineWidth = snapWidth;
+      context.strokeStyle = snapColor;
+      context.setLineDash([5 / appState.zoom.value, 4 / appState.zoom.value]);
+      drawLine(snapLine.points[0], snapLine.points[1], context);
+      context.restore();
+    } else if (snapLine.type === "pointer") {
       context.lineWidth = snapWidth;
       context.strokeStyle = snapColor;
 

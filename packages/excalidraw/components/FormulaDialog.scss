@@ -1,0 +1,57 @@
+.excalidraw {
+  .formula-dialog {
+    &__source {
+      display: grid;
+      gap: 0.5rem;
+    }
+
+    textarea {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 9rem;
+      padding: 0.75rem;
+      resize: vertical;
+      color: var(--color-on-surface);
+      background: var(--color-surface-low);
+      border: 1px solid var(--default-border-color);
+      border-radius: var(--border-radius-md);
+      font: 0.875rem/1.5 monospace;
+    }
+
+    &__preview-label {
+      margin: 1rem 0 0.5rem;
+    }
+
+    &__preview {
+      box-sizing: border-box;
+      display: grid;
+      min-height: 4.5rem;
+      max-height: 16rem;
+      place-items: center;
+      overflow: auto;
+      padding: 0.75rem;
+      border: 1px solid #dce5f0;
+      border-radius: var(--border-radius-md);
+      background: #f7fbff;
+      color: #203047;
+      overflow-wrap: anywhere;
+
+      img {
+        max-width: 100%;
+        height: auto;
+      }
+    }
+
+    &__error {
+      color: #a61229;
+    }
+
+    &__actions {
+      display: flex;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 1rem;
+    }
+  }
+}

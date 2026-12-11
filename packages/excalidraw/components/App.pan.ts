@@ -84,7 +84,10 @@ export class AppPan {
    * must not open the menu: it came with the press (the session decides on
    * release), or it follows a release that turned out to be a drag.
    */
-  consumesContextMenuEvent = () => {
+  consumesContextMenuEvent = (button: number) => {
+    if (button !== POINTER_BUTTON.SECONDARY) {
+      return false;
+    }
     if (this.secondary) {
       this.secondary.nativeMenuSeen = true;
       return true;
@@ -138,14 +141,16 @@ export class AppPan {
     }
 
     let nextPastePrevented = false;
-    const isLinux = /Linux/.test(app.ownerWindow.navigator.platform);
+    const suppressMiddleClickPaste =
+      event.button === POINTER_BUTTON.WHEEL &&
+      /Linux/.test(app.ownerWindow.navigator.platform);
 
     if (!this.secondary) {
       app.cursor.set(CURSOR_TYPE.GRABBING);
     }
     const { clientX: startX, clientY: startY } = event;
     let { clientX: lastX, clientY: lastY } = event;
-    const onPointerMove = withBatchedUpdatesThrottled((event: PointerEvent) => {
+    const moveViewport = (event: PointerEvent) => {
       if (this.secondary && !this.secondary.engaged) {
         // a right-click until the pointer travels far enough for a drag
         if (
@@ -156,14 +161,13 @@ export class AppPan {
         }
         this.secondary.engaged = true;
         app.cursor.set(CURSOR_TYPE.GRABBING);
-        // pans from here on; the threshold distance is not caught up
-        lastX = event.clientX;
-        lastY = event.clientY;
-        return;
       }
 
       const deltaX = lastX - event.clientX;
       const deltaY = lastY - event.clientY;
+      if (!deltaX && !deltaY) {
+        return;
+      }
       lastX = event.clientX;
       lastY = event.clientY;
 
@@ -172,7 +176,7 @@ export class AppPan {
        * See issue #1383.
        */
       if (
-        isLinux &&
+        suppressMiddleClickPaste &&
         !nextPastePrevented &&
         (Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1)
       ) {
@@ -217,11 +221,26 @@ export class AppPan {
         scrollX: state.scrollX - deltaX / state.zoom.value,
         scrollY: state.scrollY - deltaY / state.zoom.value,
       }));
-    }, app.ownerWindow);
+    };
+    const onPointerMove = withBatchedUpdatesThrottled(
+      moveViewport,
+      app.ownerWindow,
+    );
     this.pendingMoveFlush = onPointerMove.flush;
     const teardown = withBatchedUpdates(
       (upEvent?: PointerEvent | FocusEvent) => {
+        // Classify a queued move while the right-button session still exists.
+        onPointerMove.flush();
         const { secondary } = this;
+        const secondaryRelease =
+          upEvent?.type === EVENT.POINTER_UP &&
+          "button" in upEvent &&
+          upEvent.button === POINTER_BUTTON.SECONDARY
+            ? upEvent
+            : null;
+        if (secondary && secondaryRelease) {
+          moveViewport(secondaryRelease);
+        }
         this.teardown = null;
         this.pendingMoveFlush = null;
         this.active = false;
@@ -254,8 +273,8 @@ export class AppPan {
         );
         app.ownerWindow.removeEventListener(EVENT.POINTER_MOVE, onPointerMove);
         app.ownerWindow.removeEventListener(EVENT.POINTER_UP, teardown);
+        app.ownerWindow.removeEventListener(EVENT.POINTER_CANCEL, teardown);
         app.ownerWindow.removeEventListener(EVENT.BLUR, teardown);
-        onPointerMove.flush();
 
         // released without a drag: a right-click. Where the platform's
         // `contextmenu` came with the press it was swallowed, so the menu
@@ -265,14 +284,13 @@ export class AppPan {
           secondary &&
           !secondary.engaged &&
           secondary.nativeMenuSeen &&
-          upEvent &&
-          "clientX" in upEvent
+          secondaryRelease
         ) {
           app.contextMenu.open({
-            clientX: upEvent.clientX,
-            clientY: upEvent.clientY,
-            button: upEvent.button,
-            pointerType: upEvent.pointerType,
+            clientX: secondaryRelease.clientX,
+            clientY: secondaryRelease.clientY,
+            button: secondaryRelease.button,
+            pointerType: secondaryRelease.pointerType,
           });
         }
       },
@@ -283,6 +301,7 @@ export class AppPan {
       passive: true,
     });
     app.ownerWindow.addEventListener(EVENT.POINTER_UP, teardown);
+    app.ownerWindow.addEventListener(EVENT.POINTER_CANCEL, teardown);
     return true;
   };
 }

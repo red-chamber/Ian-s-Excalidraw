@@ -173,7 +173,8 @@
   }
 
   .App-toolbar-container {
-    .ToolIcon__icon {
+    .ToolIcon__icon,
+    .App-toolbar__extra-tools-trigger {
       width: var(--lg-button-size);
       height: var(--lg-button-size);
 

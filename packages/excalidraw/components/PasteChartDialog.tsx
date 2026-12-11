@@ -16,8 +16,6 @@ import { Dialog } from "./Dialog";
 
 import "./PasteChartDialog.scss";
 
-import { bucketFillIcon } from "./icons";
-
 import type { ChartElements, Spreadsheet } from "../charts";
 
 type OnPlainTextPaste = (rawText: string) => void;
@@ -194,11 +192,7 @@ export const PasteChartDialog = ({
   onClose: () => void;
 }) => {
   const { onInsertElements, focusContainer, renderEnvironment } = useApp();
-  const [colorSeed, setColorSeed] = useState(Math.random());
-
-  const handleReshuffleColors = React.useCallback(() => {
-    setColorSeed(Math.random());
-  }, []);
+  const [colorSeed] = useState(Math.random);
 
   const handleClose = React.useCallback(() => {
     if (onClose) {
@@ -230,27 +224,7 @@ export const PasteChartDialog = ({
     <Dialog
       size="regular"
       onCloseRequest={handleClose}
-      title={
-        <div className="PasteChartDialog__title">
-          <div className="PasteChartDialog__titleText">
-            {t("labels.pasteCharts")}
-          </div>
-          <div
-            className="PasteChartDialog__reshuffleBtn"
-            onClick={handleReshuffleColors}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                handleReshuffleColors();
-              }
-            }}
-          >
-            {bucketFillIcon}
-          </div>
-        </div>
-      }
+      title={t("labels.pasteCharts")}
       className={"PasteChartDialog"}
       autofocus={false}
     >

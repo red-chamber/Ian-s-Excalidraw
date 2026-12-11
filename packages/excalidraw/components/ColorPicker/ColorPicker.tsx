@@ -48,6 +48,7 @@ import {
 import "./ColorPicker.scss";
 
 import type { ColorPickerType } from "./colorPickerUtils";
+import { LibraryColorPicker } from "../ColorLibrary";
 
 import type { AppState, UIAppState } from "../../types";
 
@@ -84,7 +85,6 @@ const ColorPickerPopupContent = ({
   getOpenPopup,
   appState,
   excludedColors,
-  onResetTopPicks,
 }: Pick<
   ColorPickerProps,
   | "type"
@@ -99,7 +99,6 @@ const ColorPickerPopupContent = ({
 > & {
   getOpenPopup: () => AppState["openPopup"];
   /** present only while the top picks are customized */
-  onResetTopPicks?: () => void;
 }) => {
   const { container } = useExcalidrawContainer();
   const app = useApp();
@@ -201,7 +200,6 @@ const ColorPickerPopupContent = ({
           ref={colorPickerContentRef}
           palette={palette}
           excludedColors={excludedColors}
-          onResetTopPicks={onResetTopPicks}
           color={color}
           theme={appState.theme}
           onChange={(changedColor) => {
@@ -388,18 +386,6 @@ const ColorPickerComponent = ({
         ? DEFAULT_ELEMENT_STROKE_PICKS
         : DEFAULT_ELEMENT_BACKGROUND_PICKS);
 
-  const resetTopPicks =
-    isTopPicksCustomizable && customizableTopPicks
-      ? () => {
-          updateData({
-            colorTopPicks: {
-              ...appState.colorTopPicks,
-              [customizableTopPicks]: null,
-            },
-          });
-        }
-      : undefined;
-
   const dnd = useColorTopPicksDnD({
     enabled: isTopPicksCustomizable,
     picks: effectiveTopPicks,
@@ -447,8 +433,6 @@ const ColorPickerComponent = ({
             }}
             type={type}
             topPicks={customTopPicks?.length ? customTopPicks : topPicks}
-            isCustomized={!!customTopPicks?.length}
-            onReset={resetTopPicks}
           />
         )}
         {!isCompactMode && <ButtonSeparator />}
@@ -494,9 +478,6 @@ const ColorPickerComponent = ({
               updateData={updateData}
               getOpenPopup={() => openRef.current}
               appState={appState}
-              onResetTopPicks={
-                customTopPicks?.length ? resetTopPicks : undefined
-              }
             />
           )}
         </Popover.Root>
@@ -542,10 +523,25 @@ const areColorPickerPropsEqual = (
     prev.excludedColors === next.excludedColors &&
     prev.customizableTopPicks === next.customizableTopPicks &&
     prev.appState.theme === next.appState.theme &&
+    prev.appState.colorLibrary === next.appState.colorLibrary &&
     prev.appState.colorTopPicks === next.appState.colorTopPicks &&
     // the trigger tweaks its click behavior while a text element is edited
     !!prev.appState.editingTextElement === !!next.appState.editingTextElement
   );
 };
 
-export const ColorPicker = memo(ColorPickerComponent, areColorPickerPropsEqual);
+export const ColorPicker = memo((props: ColorPickerProps) => {
+  const { appState, color, label, onChange, excludedColors } = props;
+  return appState.colorLibrary ? (
+    <LibraryColorPicker
+      library={appState.colorLibrary}
+      color={color}
+      label={label}
+      theme={appState.theme}
+      onChange={onChange}
+      allowTransparent={!excludedColors?.includes("transparent")}
+    />
+  ) : (
+    <ColorPickerComponent {...props} />
+  );
+}, areColorPickerPropsEqual);

@@ -27,7 +27,6 @@ type ToolPopoverProps = {
   app: AppClassProperties;
   options: readonly ToolOption[];
   activeTool: { type: string };
-  defaultOption: string;
   "data-testid": string;
   onToolChange: (type: string) => void;
   displayedOption: ToolOption;
@@ -37,7 +36,6 @@ export const ToolPopover = ({
   app,
   options,
   activeTool,
-  defaultOption,
   "data-testid": dataTestId,
   onToolChange,
   displayedOption,
@@ -48,8 +46,10 @@ export const ToolPopover = ({
   const SIDE_OFFSET = 16;
   const { container } = useExcalidrawContainer();
 
-  // if currentType is not in options, close popup
-  if (!options.some((o) => o.type === currentType) && isPopupOpen) {
+  if (
+    isPopupOpen &&
+    (options.length < 2 || !options.some((o) => o.type === currentType))
+  ) {
     setIsPopupOpen(false);
   }
 
@@ -77,8 +77,10 @@ export const ToolPopover = ({
           aria-label={capitalizeString(displayedOption.title)}
           data-testid={dataTestId}
           onSelect={() => {
-            setIsPopupOpen((v) => !v);
-            onToolChange(defaultOption);
+            if (options.length > 1) {
+              setIsPopupOpen((v) => !v);
+            }
+            onToolChange(displayedOption.type);
           }}
         />
       </Popover.Trigger>
@@ -96,8 +98,8 @@ export const ToolPopover = ({
             icon={icon}
             checked={currentType === type}
             disabled={isToolButtonDisabled(app, type)}
-            title={capitalizeString(type)}
-            aria-label={capitalizeString(type)}
+            title={title}
+            aria-label={title}
             data-testid={`toolbar-${type}`}
             onSelect={() => {
               if (app.state.activeTool.type !== type) {

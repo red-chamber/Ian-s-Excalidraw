@@ -12,7 +12,7 @@ import { LanguageList } from "../app-language/LanguageList";
 import { useAppLangCode } from "../app-language/language-state";
 import { Provider } from "../app-jotai";
 
-const TEST_LANG_CODE = "fr-FR";
+const TEST_LANG_CODE = "zh-CN";
 
 const TestApp = () => {
   const [langCode] = useAppLangCode();
@@ -30,7 +30,7 @@ const TestApp = () => {
 
 describe("Test LanguageList", () => {
   it("rerenders UI on language change", async () => {
-    expect(languages.some((lang) => lang.code === TEST_LANG_CODE)).toBe(true);
+    expect(languages.map((lang) => lang.code)).toEqual(["en", TEST_LANG_CODE]);
 
     await render(
       <Provider>
@@ -47,7 +47,7 @@ describe("Test LanguageList", () => {
     fireEvent.change(document.querySelector(".dropdown-select__language")!, {
       target: { value: TEST_LANG_CODE },
     });
-    // switching to French, `thin` label should no longer exist
+    // switching to Simplified Chinese, `thin` label should no longer exist
     await waitFor(() => expect(screen.queryByTitle(/thin/i)).toBeNull());
     // reset language
     fireEvent.change(document.querySelector(".dropdown-select__language")!, {

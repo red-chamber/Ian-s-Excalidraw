@@ -59,6 +59,11 @@ export class RoughSVG {
         }
       }
       if (path) {
+        const opacity =
+          drawing.type === "path" ? o.strokeOpacity : o.fillOpacity;
+        if (opacity !== undefined && opacity !== 1) {
+          path.setAttribute("opacity", String(opacity));
+        }
         g.appendChild(path);
       }
     }

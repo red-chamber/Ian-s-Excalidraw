@@ -32,7 +32,12 @@ import {
 } from "./stickyNote";
 import { normalizeEllipseArc } from "./ellipseArc";
 import { getBoundTextMaxWidth } from "./textElement";
-import { normalizeText, measureText } from "./textMeasurements";
+import { getShapeTextLayout, isShapeTextContainer } from "./shapeTextBox";
+import {
+  normalizeText,
+  measureText,
+  measureTextElementRuns,
+} from "./textMeasurements";
 import { wrapText } from "./textWrapping";
 
 import { isLineElement } from "./typeChecks";
@@ -96,6 +101,7 @@ const _newElementBase = <T extends ExcalidrawElement>(
     y,
     strokeColor = DEFAULT_ELEMENT_PROPS.strokeColor,
     backgroundColor = DEFAULT_ELEMENT_PROPS.backgroundColor,
+    backgroundOpacity,
     fillStyle = DEFAULT_ELEMENT_PROPS.fillStyle,
     strokeWidth = DEFAULT_ELEMENT_PROPS.strokeWidth,
     strokeStyle = DEFAULT_ELEMENT_PROPS.strokeStyle,
@@ -152,6 +158,7 @@ const _newElementBase = <T extends ExcalidrawElement>(
     angle,
     strokeColor,
     backgroundColor,
+    ...(backgroundOpacity !== undefined ? { backgroundOpacity } : {}),
     fillStyle,
     strokeWidth,
     strokeStyle,
@@ -413,18 +420,21 @@ const getAdjustedDimensions = (
   /** the width the text is to take regardless of its content */
   nextFixedWidth?: number,
   renderEnvironment?: RenderEnvironment,
+  nextMetrics?: { width: number; height: number },
 ): {
   x: number;
   y: number;
   width: number;
   height: number;
 } => {
-  let { width: nextWidth, height: nextHeight } = measureText(
-    nextText,
-    getFontString(element),
-    element.lineHeight,
-    renderEnvironment,
-  );
+  let { width: nextWidth, height: nextHeight } =
+    nextMetrics ??
+    measureText(
+      nextText,
+      getFontString(element),
+      element.lineHeight,
+      renderEnvironment,
+    );
 
   // wrapped text
   if (nextFixedWidth !== undefined) {
@@ -442,12 +452,14 @@ const getAdjustedDimensions = (
     !element.containerId &&
     element.autoResize
   ) {
-    const prevMetrics = measureText(
-      element.text,
-      getFontString(element),
-      element.lineHeight,
-      renderEnvironment,
-    );
+    const prevMetrics = element.textStyles?.length
+      ? element
+      : measureText(
+          element.text,
+          getFontString(element),
+          element.lineHeight,
+          renderEnvironment,
+        );
     const offsets = getTextElementPositionOffsets(element, {
       width: nextWidth - prevMetrics.width,
       height: nextHeight - prevMetrics.height,
@@ -553,7 +565,9 @@ export const refreshTextDimensions = (
   textElement: ExcalidrawTextElement,
   container: ExcalidrawTextContainer | null,
   elementsMap: ElementsMap,
-  text = textElement.text,
+  text = textElement.textStyles?.length
+    ? textElement.originalText
+    : textElement.text,
   /**
    * For a free text that grows with its content (`autoResize`): the widest
    * it may grow to. Crossing it, the text stops growing and wraps at this
@@ -565,6 +579,56 @@ export const refreshTextDimensions = (
 ) => {
   if (textElement.isDeleted) {
     return;
+  }
+  if (textElement.shapeTextBox && isShapeTextContainer(container)) {
+    return getShapeTextLayout(
+      container,
+      textElement,
+      textElement.shapeTextBox,
+      text,
+      renderEnvironment,
+    );
+  }
+  if (textElement.textStyles?.length) {
+    const width = container
+      ? getBoundTextMaxWidth(container, textElement)
+      : !textElement.autoResize
+      ? textElement.width
+      : Infinity;
+    let layout = measureTextElementRuns(
+      textElement,
+      width,
+      renderEnvironment,
+      text,
+    )!;
+    const nextFixedWidth =
+      maxWidth !== undefined &&
+      !container &&
+      textElement.autoResize &&
+      textElement.width <= maxWidth &&
+      layout.width > maxWidth
+        ? maxWidth
+        : undefined;
+    if (nextFixedWidth !== undefined) {
+      layout = measureTextElementRuns(
+        textElement,
+        nextFixedWidth,
+        renderEnvironment,
+        text,
+      )!;
+    }
+    return {
+      text: layout.text,
+      ...(nextFixedWidth !== undefined && { autoResize: false }),
+      ...getAdjustedDimensions(
+        textElement,
+        elementsMap,
+        layout.text,
+        nextFixedWidth,
+        renderEnvironment,
+        layout,
+      ),
+    };
   }
   if (
     maxWidth !== undefined &&

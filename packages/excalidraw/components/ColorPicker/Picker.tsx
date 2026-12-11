@@ -14,6 +14,8 @@ import type { ColorPaletteCustom } from "@excalidraw/common";
 
 import { useAtom } from "../../editor-jotai";
 import { t } from "../../i18n";
+import { isEssentialEditorKey } from "../../keyboardPolicy";
+import { useAppProps } from "../App.context";
 import { TopPicksTip } from "../TopPicksDnD/TopPicksTip";
 
 import { CustomColorList } from "./CustomColorList";
@@ -45,8 +47,6 @@ interface PickerProps {
   onEscape: (event: React.KeyboardEvent | KeyboardEvent) => void;
   showHotKey?: boolean;
   excludedColors?: readonly string[];
-  /** present only while the top picks are customized */
-  onResetTopPicks?: () => void;
 }
 
 export const Picker = React.forwardRef(
@@ -65,10 +65,11 @@ export const Picker = React.forwardRef(
       onEscape,
       showHotKey = true,
       excludedColors,
-      onResetTopPicks,
     }: PickerProps,
     ref,
   ) => {
+    const { essentialShortcutsOnly } = useAppProps().UIOptions;
+    const showShortcuts = showHotKey && !essentialShortcutsOnly;
     const title = showTitle
       ? type === "elementStroke"
         ? t("labels.stroke")
@@ -153,6 +154,12 @@ export const Picker = React.forwardRef(
         <div
           ref={pickerRef}
           onKeyDown={(event) => {
+            if (
+              essentialShortcutsOnly &&
+              (!isEssentialEditorKey(event) || event.key === KEYS.ALT)
+            ) {
+              return;
+            }
             const handled = colorPickerKeyNavHandler({
               event,
               activeColorPickerSection,
@@ -190,6 +197,7 @@ export const Picker = React.forwardRef(
                 color={color}
                 label={t("colorPicker.mostUsedCustomColors")}
                 onChange={onChange}
+                showHotKey={!essentialShortcutsOnly}
               />
             </div>
           )}
@@ -202,7 +210,7 @@ export const Picker = React.forwardRef(
               palette={palette}
               onChange={onChange}
               activeShade={activeShade}
-              showHotKey={showHotKey}
+              showHotKey={showShortcuts}
               excludedColors={excludedColors}
             />
           </div>
@@ -214,18 +222,12 @@ export const Picker = React.forwardRef(
               color={color}
               onChange={onChange}
               palette={palette}
-              showHotKey={showHotKey}
+              showHotKey={showShortcuts}
             />
           </div>
           {children}
           {/* dnd context is only provided when top picks are customizable */}
-          {dnd && (
-            <TopPicksTip
-              tip={t("colorPicker.topPicksTip")}
-              onReset={onResetTopPicks}
-              resetTitle={t("colorPicker.resetTopPicks")}
-            />
-          )}
+          {dnd && <TopPicksTip tip={t("colorPicker.topPicksTip")} />}
         </div>
       </div>
     );

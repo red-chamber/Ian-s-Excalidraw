@@ -17,8 +17,9 @@ import type { EditorInterface } from "@excalidraw/common";
 
 import { t } from "../i18n";
 import { getShortcutKey } from "../shortcut";
+import { isEssentialShortcutLabel } from "../keyboardPolicy";
 import { isEraserActive } from "../appState";
-import { isGridModeEnabled } from "../snapping";
+import { isGridSnapEnabled } from "../snapping";
 
 import { isSelectionLikeTool } from "../appState";
 
@@ -189,13 +190,8 @@ const getHints = ({
   }
 
   if (selectedElements.length === 1 && isTextElement(selectedElements[0])) {
-    const editText = t("hints.text_selected", {
-      shortcut: getTaggedShortcutKey("Enter"),
-    });
     // a wrapped text: its handle unwraps it too, but only on desktop
-    return selectedElements[0].autoResize
-      ? editText
-      : [editText, toggleTextAutoResize];
+    return selectedElements[0].autoResize ? null : toggleTextAutoResize;
   }
 
   if (appState.croppingElementId) {
@@ -223,7 +219,7 @@ const getHints = ({
       });
     }
 
-    if (isGridModeEnabled(app) && appState.selectedElementsAreBeingDragged) {
+    if (isGridSnapEnabled(app) && appState.selectedElementsAreBeingDragged) {
       return t("hints.disableSnapping", {
         shortcut: getTaggedShortcutKey("CtrlOrCmd"),
       });
@@ -324,9 +320,32 @@ export const HintViewer = ({
     return null;
   }
 
+  const hintList = Array.isArray(hints) ? hints : [hints];
+  const supportedHints = app.props.UIOptions.essentialShortcutsOnly
+    ? hintList.filter((hint) => {
+        const interactionKeys = [
+          getShortcutKey("Escape"),
+          getShortcutKey("Enter"),
+          getShortcutKey("CtrlOrCmd"),
+          getShortcutKey("Shift"),
+          getShortcutKey("Alt"),
+          t("keys.mmb"),
+        ];
+        return Array.from(hint.matchAll(/<kbd>([^<]+)<\/kbd>/g)).every(
+          ([, key]) =>
+            interactionKeys.includes(key) ||
+            isEssentialShortcutLabel(key.replaceAll(" + ", "+")),
+        );
+      })
+    : hintList;
+
+  if (!supportedHints.length) {
+    return null;
+  }
+
   const hint = Array.isArray(hints)
-    ? hints.map((hint) => hint.replace(/\. ?$/, "")).join(", ")
-    : hints;
+    ? supportedHints.map((hint) => hint.replace(/\. ?$/, "")).join(", ")
+    : supportedHints[0];
 
   const hintJSX = hint.split(/(<kbd>[^<]+<\/kbd>)/g).map((part, index) => {
     if (index % 2 === 1) {

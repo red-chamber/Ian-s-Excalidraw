@@ -26,6 +26,7 @@ import {
   actionLinkToElement,
 } from "../../actions/actionElementLink";
 import { getShortcutFromShortcutName } from "../../actions/shortcuts";
+import { isEssentialShortcutLabel } from "../../keyboardPolicy";
 import { trackEvent } from "../../analytics";
 import { useUIAppState } from "../../context/ui-appState";
 import { deburr } from "../../deburr";
@@ -174,8 +175,12 @@ export const CommandPalette = Object.assign(
   (props: CommandPaletteProps) => {
     const uiAppState = useUIAppState();
     const setAppState = useExcalidrawSetAppState();
+    const { essentialShortcutsOnly } = useAppProps().UIOptions;
 
     useEffect(() => {
+      if (essentialShortcutsOnly) {
+        return;
+      }
       const commandPaletteShortcut = (event: KeyboardEvent) => {
         if (isCommandPaletteToggleShortcut(event)) {
           event.preventDefault();
@@ -203,7 +208,7 @@ export const CommandPalette = Object.assign(
         window.removeEventListener(EVENT.KEYDOWN, commandPaletteShortcut, {
           capture: true,
         });
-    }, [setAppState]);
+    }, [essentialShortcutsOnly, setAppState]);
 
     if (uiAppState.openDialog?.name !== "commandPalette") {
       return null;
@@ -340,13 +345,19 @@ function CommandPaletteInner({
         actionManager.actions.copy,
         actionManager.actions.deleteSelectedElements,
         actionManager.actions.wrapSelectionInFrame,
-        actionManager.actions.toggleWrap,
+        ...(!appProps.UIOptions.shapeTextOnly
+          ? [actionManager.actions.toggleWrap]
+          : []),
         actionManager.actions.copyStyles,
         actionManager.actions.pasteStyles,
-        actionManager.actions.bringToFront,
-        actionManager.actions.bringForward,
-        actionManager.actions.sendBackward,
-        actionManager.actions.sendToBack,
+        ...(!appProps.UIOptions.shapeTextOnly
+          ? [
+              actionManager.actions.bringToFront,
+              actionManager.actions.bringForward,
+              actionManager.actions.sendBackward,
+              actionManager.actions.sendToBack,
+            ]
+          : []),
         actionManager.actions.alignTop,
         actionManager.actions.alignBottom,
         actionManager.actions.alignLeft,
@@ -374,28 +385,32 @@ function CommandPaletteInner({
         actionManager.actions.removeAllElementsFromFrame,
         actionManager.actions.wrapTextInContainer,
         actionManager.actions.bindText,
-        actionManager.actions.unbindText,
+        ...(!appProps.UIOptions.shapeTextOnly
+          ? [actionManager.actions.unbindText]
+          : []),
         actionManager.actions.copyText,
-      ].map((action: Action) =>
-        actionToCommand(
-          action,
-          DEFAULT_CATEGORIES.elements,
-          (command, action) => ({
-            ...command,
-            // without the context menu's selection, "Add to library" is vague
-            label:
-              action.name === "addToLibrary"
-                ? t("labels.addSelectionToLibrary")
-                : command.label,
-            // element commands act on the selection, on top of whatever
-            // else the action requires
-            predicate: (elements, appState, appProps, app) =>
-              getSelectedElements(elements, appState).length > 0 &&
-              (!action.predicate ||
-                action.predicate(elements, appState, appProps, app)),
-          }),
-        ),
-      );
+      ]
+        .filter((action) => actionManager.isActionConfigured(action.name))
+        .map((action: Action) =>
+          actionToCommand(
+            action,
+            DEFAULT_CATEGORIES.elements,
+            (command, action) => ({
+              ...command,
+              // without the context menu's selection, "Add to library" is vague
+              label:
+                action.name === "addToLibrary"
+                  ? t("labels.addSelectionToLibrary")
+                  : command.label,
+              // element commands act on the selection, on top of whatever
+              // else the action requires
+              predicate: (elements, appState, appProps, app) =>
+                getSelectedElements(elements, appState).length > 0 &&
+                (!action.predicate ||
+                  action.predicate(elements, appState, appProps, app)),
+            }),
+          ),
+        );
       const editorCommands: CommandPaletteItem[] = [
         actionManager.actions.undo,
         actionManager.actions.redo,
@@ -412,7 +427,9 @@ function CommandPaletteInner({
         actionManager.actions.minimap,
         actionManager.actions.objectsSnapMode,
         actionManager.actions.showHints,
-        actionManager.actions.toggleShortcuts,
+        ...(appProps.UIOptions.help === false
+          ? []
+          : [actionManager.actions.toggleShortcuts]),
         actionManager.actions.selectAll,
         actionManager.actions.toggleElementLock,
         actionManager.actions.unlockAllElements,
@@ -582,6 +599,7 @@ function CommandPaletteInner({
             const config = TOOLS[value];
 
             if (
+              (value === "text" && appProps.UIOptions.shapeTextOnly) ||
               appProps.UIOptions.tools?.[
                 value as Extract<
                   typeof value,
@@ -643,7 +661,6 @@ function CommandPaletteInner({
           category: DEFAULT_CATEGORIES.tools,
           icon: mermaidLogoIcon,
           viewMode: false,
-          predicate: appProps.aiEnabled,
           perform: () => {
             setAppState((state) => ({
               ...state,
@@ -1081,6 +1098,7 @@ const CommandItem = ({
   appState: UIAppState;
   size?: "small" | "large";
 }) => {
+  const { essentialShortcutsOnly } = useAppProps().UIOptions;
   const noop = () => {};
 
   return (
@@ -1115,9 +1133,12 @@ const CommandItem = ({
         )}
         <Ellipsify>{command.label}</Ellipsify>
       </div>
-      {showShortcut && command.shortcut && (
-        <CommandShortcutHint shortcut={command.shortcut} />
-      )}
+      {showShortcut &&
+        command.shortcut &&
+        (!essentialShortcutsOnly ||
+          isEssentialShortcutLabel(command.shortcut)) && (
+          <CommandShortcutHint shortcut={command.shortcut} />
+        )}
     </div>
   );
 };

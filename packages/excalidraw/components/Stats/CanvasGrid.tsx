@@ -1,5 +1,6 @@
 import type { Scene } from "@excalidraw/element";
 
+import { t } from "../../i18n";
 import { getNormalizedGridStep } from "../../scene";
 
 import StatsDragInput from "./DragInput";
@@ -8,7 +9,6 @@ import { getStepSizedValue } from "./utils";
 import type { AppState } from "../../types";
 
 interface PositionProps {
-  property: "gridStep";
   scene: Scene;
   appState: AppState;
   setAppState: React.Component<any, AppState>["setState"];
@@ -16,17 +16,20 @@ interface PositionProps {
 
 const STEP_SIZE = 5;
 
-const CanvasGrid = ({
-  property,
-  scene,
-  appState,
-  setAppState,
-}: PositionProps) => {
+const CanvasGrid = ({ scene, appState, setAppState }: PositionProps) => {
   return (
     <StatsDragInput
-      label="Grid step"
+      label={t("stats.gridStep")}
       sensitivity={8}
       elements={[]}
+      stepper={{
+        increaseLabel: t("stats.increaseGridStep"),
+        decreaseLabel: t("stats.decreaseGridStep"),
+        onStep: (step) =>
+          setAppState((state) => ({
+            gridStep: getNormalizedGridStep(state.gridStep + step),
+          })),
+      }}
       dragInputCallback={({
         nextValue,
         instantChange,
@@ -36,7 +39,7 @@ const CanvasGrid = ({
         setAppState((state) => {
           let nextGridStep;
 
-          if (nextValue) {
+          if (nextValue !== undefined) {
             nextGridStep = nextValue;
           } else if (instantChange) {
             nextGridStep = shouldChangeByStepSize
@@ -47,7 +50,7 @@ const CanvasGrid = ({
               : state.gridStep + instantChange;
           }
 
-          if (!nextGridStep) {
+          if (nextGridStep === undefined) {
             setInputValue(state.gridStep);
             return null;
           }
@@ -61,7 +64,7 @@ const CanvasGrid = ({
       }}
       scene={scene}
       value={appState.gridStep}
-      property={property}
+      property="gridStep"
       appState={appState}
     />
   );

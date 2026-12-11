@@ -1,5 +1,7 @@
 import {
   pointFrom,
+  pointDistanceSq,
+  lineSegment,
   pointRotateRads,
   rangeInclusive,
   rangeIntersection,
@@ -12,6 +14,11 @@ import {
   getCommonBounds,
   getDraggedElementsBounds,
   getElementAbsoluteCoords,
+  getElementBounds,
+  intersectElementWithLineSegment,
+  isFrameLikeElement,
+  isShapeTextContainer,
+  isStickyNoteElement,
 } from "@excalidraw/element";
 import { isBoundToContainer } from "@excalidraw/element";
 
@@ -47,6 +54,69 @@ const VISIBLE_GAPS_LIMIT_PER_AXIS = 99999;
 // snap distance with zoom value taken into consideration
 export const getSnapDistance = (zoomValue: number) => {
   return SNAP_DISTANCE / zoomValue;
+};
+
+export const getLinePointSnappedToOutline = (
+  point: GlobalPoint,
+  app: AppClassProperties,
+  event: KeyboardModifiersObject,
+  lineId?: string,
+): GlobalPoint | null => {
+  if (
+    !app.state.objectsSnapModeEnabled ||
+    !isSnappingEnabled({ app, event, selectedElements: [] })
+  ) {
+    return null;
+  }
+  const elementsMap = app.scene.getNonDeletedElementsMap();
+  const reach = getSnapDistance(app.state.zoom.value);
+  let nearest = reach * reach;
+  let result: GlobalPoint | null = null;
+  for (const element of elementsMap.values()) {
+    if (
+      element.id === lineId ||
+      !(
+        isShapeTextContainer(element) ||
+        isFrameLikeElement(element) ||
+        isStickyNoteElement(element)
+      )
+    ) {
+      continue;
+    }
+    const [x, y] = point;
+    const [left, top, right, bottom] = getElementBounds(element, elementsMap);
+    if (
+      x < left - reach ||
+      x > right + reach ||
+      y < top - reach ||
+      y > bottom + reach
+    ) {
+      continue;
+    }
+    // Probe across nearby edges along the element's own axes, including for
+    // rotated boxes. The shape intersection accounts for its corner radius.
+    for (const [dx, dy] of [
+      [reach, 0],
+      [0, reach],
+    ]) {
+      const segment = lineSegment<GlobalPoint>(
+        pointRotateRads(pointFrom(x - dx, y - dy), point, element.angle),
+        pointRotateRads(pointFrom(x + dx, y + dy), point, element.angle),
+      );
+      for (const hit of intersectElementWithLineSegment(
+        element,
+        elementsMap,
+        segment,
+      )) {
+        const distance = pointDistanceSq(point, hit);
+        if (distance < nearest) {
+          result = hit;
+          nearest = distance;
+        }
+      }
+    }
+  }
+  return result;
 };
 
 type Vector2D = {
@@ -115,7 +185,16 @@ export type GapSnapLine = {
   points: PointPair;
 };
 
-export type SnapLine = PointSnapLine | GapSnapLine | PointerSnapLine;
+export type EdgeSnapLine = {
+  type: "edge";
+  points: PointPair;
+};
+
+export type SnapLine =
+  | PointSnapLine
+  | GapSnapLine
+  | PointerSnapLine
+  | EdgeSnapLine;
 
 // -----------------------------------------------------------------------------
 
@@ -159,6 +238,11 @@ export class SnapCache {
 export const isGridModeEnabled = (app: AppClassProperties): boolean =>
   app.props.gridModeEnabled ?? app.state.gridModeEnabled;
 
+export const isGridSnapEnabled = (app: AppClassProperties): boolean =>
+  isGridModeEnabled(app) &&
+  app.state.gridSnapEnabled &&
+  !app.state.objectsSnapModeEnabled;
+
 export const isSnappingEnabled = ({
   event,
   app,
@@ -180,7 +264,7 @@ export const isSnappingEnabled = ({
       ((app.state.objectsSnapModeEnabled && !event[KEYS.CTRL_OR_CMD]) ||
         (!app.state.objectsSnapModeEnabled &&
           event[KEYS.CTRL_OR_CMD] &&
-          !isGridModeEnabled(app)))
+          !isGridSnapEnabled(app)))
     );
   }
 
