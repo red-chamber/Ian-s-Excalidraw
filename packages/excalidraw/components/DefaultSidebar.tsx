@@ -14,7 +14,7 @@ import { useUIAppState } from "../context/ui-appState";
 
 import "../components/dropdownMenu/DropdownMenu.scss";
 
-import { useExcalidrawSetAppState } from "./App.context";
+import { useAppProps, useExcalidrawSetAppState } from "./App.context";
 import { LibraryMenu } from "./LibraryMenu";
 import { SearchMenu } from "./SearchMenu";
 import { Sidebar } from "./Sidebar/Sidebar";
@@ -74,7 +74,9 @@ export const DefaultSidebar = Object.assign(
 
       const { DefaultSidebarTabTriggersTunnel } = useTunnels();
 
-      const isForceDocked = appState.openSidebar?.tab === CANVAS_SEARCH_TAB;
+      const { shapeTextOnly } = useAppProps().UIOptions;
+      const isForceDocked =
+        !shapeTextOnly && appState.openSidebar?.tab === CANVAS_SEARCH_TAB;
 
       return (
         <Sidebar
@@ -108,9 +110,11 @@ export const DefaultSidebar = Object.assign(
             <Sidebar.Tab tab={LIBRARY_SIDEBAR_TAB}>
               <LibraryMenu />
             </Sidebar.Tab>
-            <Sidebar.Tab tab={CANVAS_SEARCH_TAB}>
-              <SearchMenu />
-            </Sidebar.Tab>
+            {!shapeTextOnly && (
+              <Sidebar.Tab tab={CANVAS_SEARCH_TAB}>
+                <SearchMenu />
+              </Sidebar.Tab>
+            )}
             {children}
           </Sidebar.Tabs>
         </Sidebar>

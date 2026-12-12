@@ -395,8 +395,8 @@ const getBindingCandidates = (
   elements: readonly Ordered<NonDeletedExcalidrawElement>[],
   elementsMap: NonDeletedSceneElementsMap,
   zoom: ElementsState["zoom"],
+  maxDistance = maxBindingDistance_simple(zoom),
 ): BindingCandidate[] => {
-  const maxDistance = maxBindingDistance_simple(zoom);
   const candidates: BindingCandidate[] = [];
   // A frame's children sit just below it in z-order, so a frame's background
   // can't end the search: it only hides the non-children behind it
@@ -563,8 +563,15 @@ export const getHoveredElementForBinding = (
   elements: readonly Ordered<NonDeletedExcalidrawElement>[],
   elementsMap: NonDeletedSceneElementsMap,
   zoom: ElementsState["zoom"],
+  maxDistance?: number,
 ): NonDeleted<ExcalidrawBindableElement> | null => {
-  const candidates = getBindingCandidates(point, elements, elementsMap, zoom);
+  const candidates = getBindingCandidates(
+    point,
+    elements,
+    elementsMap,
+    zoom,
+    maxDistance,
+  );
 
   if (candidates.length === 0) {
     return null;

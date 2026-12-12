@@ -109,6 +109,10 @@ export const actionClearCanvas = register({
       appState: {
         ...getDefaultAppState(app.ownerWindow),
         files: {},
+        ...(app.props.UIOptions.shapeTextOnly && {
+          currentItemFontSize: appState.currentItemFontSize,
+          currentItemShapeTextColor: appState.currentItemShapeTextColor,
+        }),
         theme: appState.theme,
         penMode: appState.penMode,
         penDetected: appState.penDetected,

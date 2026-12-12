@@ -1,5 +1,7 @@
 import { t } from "@excalidraw/excalidraw/i18n";
 import { LoadIcon } from "@excalidraw/excalidraw/components/icons";
+import { getShortcutKey } from "@excalidraw/excalidraw/shortcut";
+import { isDarwin } from "@excalidraw/common";
 import { useId } from "react";
 
 import type { useCanvasDirectory } from "../useCanvasDirectory";
@@ -60,15 +62,17 @@ export const CanvasDirectoryPanel = ({
                 >
                   {t("labels.refreshCanvasDirectory")}
                 </button>
-                {directory.openName && (
-                  <button
-                    type="button"
-                    disabled={directory.busy || !directory.dirty}
-                    onClick={directory.save}
-                  >
-                    {t("labels.saveDirectoryCanvas")}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={directory.busy || !directory.openName}
+                  aria-keyshortcuts={isDarwin ? "Meta+S" : "Control+S"}
+                  title={`${t("labels.saveDirectoryCanvas")} (${getShortcutKey(
+                    "CtrlOrCmd+S",
+                  )})`}
+                  onClick={directory.save}
+                >
+                  {t("labels.saveDirectoryCanvas")}
+                </button>
               </div>
               {directory.names.length === 0 && (
                 <p>{t("labels.emptyCanvasDirectory")}</p>

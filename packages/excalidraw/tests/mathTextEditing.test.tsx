@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import { getFontString } from "@excalidraw/common";
 import {
   getMathSpans,
@@ -10,7 +11,7 @@ import { exportScene } from "../scene/export";
 
 import { Pointer, UI } from "./helpers/ui";
 import { getTextEditor, updateTextEditor } from "./queries/dom";
-import { fireEvent, render, screen, waitFor } from "./test-utils";
+import { act, fireEvent, render, screen, waitFor } from "./test-utils";
 
 it("recognizes inline and display LaTeX while preserving escaped dollars and code", () => {
   const text = "设 $x^2$，\\$5，\x60$x$\x60\n$$\n\\frac{1}{2}\n$$";
@@ -40,12 +41,23 @@ it("edits a native text element in place and exports formula glyphs as SVG paths
   UI.clickTool("text");
   const mouse = new Pointer("mouse");
   mouse.clickAt(120, 140);
-  const source = "函数 $f(x)=x^2$ 的定义\n$$\\frac{1}{2}$$";
+  const source = "函数 $K_i=\\overline{Q}$ 的定义\n$$K_i=次态$$";
   updateTextEditor(await getTextEditor(), source);
   const editor = await screen.findByRole("textbox", {
     name: "Text with LaTeX formulas",
   });
-  await waitFor(() => expect(editor.querySelector("svg path")).not.toBeNull());
+  const view = EditorView.findFromDOM(
+    editor.closest<HTMLElement>(".cm-editor")!,
+  )!;
+  act(() => view.dispatch({ selection: { anchor: 0 } }));
+  await waitFor(() => {
+    expect(editor.querySelector("svg svg[viewBox] > path")).not.toBeNull();
+    expect(
+      [...editor.querySelectorAll("svg text")].map(
+        (glyph) => glyph.textContent,
+      ),
+    ).toEqual(["次", "态"]);
+  });
   const widget = editor.querySelector(".excalidraw-math-widget");
   if (widget) {
     fireEvent.pointerDown(widget);
@@ -68,10 +80,44 @@ it("edits a native text element in place and exports formula glyphs as SVG paths
   expect(svg.querySelector("path")).not.toBeNull();
   expect(svg.textContent).toContain("函数");
 
+  const overline = svg.querySelector("svg[viewBox] > path");
+  expect(overline?.getAttribute("d")).toBeTruthy();
+  expect(
+    [...svg.querySelectorAll('text[font-size="884px"]')].map(
+      (glyph) => glyph.textContent,
+    ),
+  ).toEqual(["次", "态"]);
+
+  const { app } = window.h;
+  const glyphFonts: [string, string][] = [];
+  const createPath = vi.fn((path: string) => new app.ownerWindow.Path2D(path));
   const canvas = await exportScene({
     type: "canvas",
     data: { elements: [element], files: {} },
+    config: {
+      environment: {
+        ...app.renderEnvironment,
+        createPath,
+        createCanvas: () => {
+          const canvas = app.ownerDocument.createElement("canvas");
+          const context = canvas.getContext("2d")!;
+          const fillText = context.fillText.bind(context);
+          context.fillText = (value, ...args) => {
+            if (value === "次" || value === "态") {
+              glyphFonts.push([value, context.font]);
+            }
+            fillText(value, ...args);
+          };
+          return canvas;
+        },
+      },
+    },
   });
   expect(canvas.width).toBeGreaterThan(0);
   expect(canvas.height).toBeGreaterThan(0);
+  expect(createPath).toHaveBeenCalledWith(overline!.getAttribute("d"));
+  expect(glyphFonts).toEqual([
+    ["次", expect.stringContaining("884px serif")],
+    ["态", expect.stringContaining("884px serif")],
+  ]);
 });

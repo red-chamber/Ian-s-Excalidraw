@@ -1,0 +1,65 @@
+.excalidraw .text-find-replace {
+  &__form,
+  &__field {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  &__form {
+    gap: 0.75rem;
+  }
+
+  input[type="text"],
+  textarea {
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    padding: 0.5rem;
+    color: var(--text-primary-color);
+    background: var(--island-bg-color);
+    border: 1px solid var(--default-border-color);
+    border-radius: var(--border-radius-md);
+    font: inherit;
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  &__buttons,
+  &__options,
+  &__status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  &__options label {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  &__options input[type="text"] {
+    width: 5rem;
+  }
+
+  &__status {
+    margin-block: 0.75rem;
+    font-size: 0.875rem;
+  }
+
+  &__preview {
+    padding: 0.75rem;
+    background: var(--color-surface-low);
+    border-radius: var(--border-radius-md);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  &__footer {
+    justify-content: flex-end;
+    margin-top: 0.75rem;
+  }
+}

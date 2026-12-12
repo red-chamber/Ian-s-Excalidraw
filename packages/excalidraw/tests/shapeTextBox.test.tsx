@@ -1,5 +1,10 @@
+import { getFontString } from "@excalidraw/common";
 import {
   fitShapeTextBox,
+  fitShapeToText,
+  getLineHeightInPx,
+  getLineWidth,
+  measureTextElementRuns,
   getBoundTextElement,
   getShapeTextLayout,
   getShapeTextGeometry,
@@ -8,6 +13,8 @@ import {
   moveShapeTextBox,
   loadMathText,
 } from "@excalidraw/element";
+
+import { CaptureUpdateAction } from "@excalidraw/history";
 
 import { restoreElements } from "../data/restore";
 import { Excalidraw } from "../index";
@@ -25,6 +32,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "./test-utils";
 
 const drawRectangle = (mouse: Pointer) => {
@@ -61,14 +69,13 @@ it("creates one bound text box, routes context menus, and constrains dragging an
 
   mouse.rightClickAt(rectangle.x, rectangle.y + rectangle.height / 2);
   expect(await screen.findByTestId("objectStyle")).toBeInTheDocument();
-  expect(screen.queryByTestId("fitShapeText")).toBeNull();
+  expect(screen.queryByTestId("autoFitCardToText")).toBeNull();
 
   mouse.rightClickAt(label.x + label.width / 2, label.y + label.height / 2);
-  expect(await screen.findByTestId("fitShapeText")).toBeInTheDocument();
+  expect(await screen.findByTestId("textFormat")).toBeInTheDocument();
   expect(screen.queryByTestId("arrange")).toBeNull();
-  expect(screen.getByTestId("textFormat")).toBeInTheDocument();
-  fireEvent.click(screen.getByTestId("fitShapeText"));
-  await waitFor(() => expect(app.state.contextMenu).toBeNull());
+  expect(screen.queryByTestId("fitShapeText")).toBeNull();
+  expect(screen.queryByTestId("autoFitCardToText")).toBeNull();
 
   const before = scene.getNonDeletedElement(label.id)!;
   expect(before.type).toBe("text");
@@ -106,6 +113,130 @@ it("creates one bound text box, routes context menus, and constrains dragging an
   mouse.upAt();
   expect(rectangle.x - shapeX).toBeCloseTo(80, 0);
   expect(resized.x - textX).toBeCloseTo(rectangle.x - shapeX, 2);
+});
+
+it.each([0.5, 2])(
+  "fits card text from an initial scale of %s",
+  async (scale) => {
+    await render(<Excalidraw UIOptions={{ shapeTextOnly: true }} />);
+    const { app } = window.h;
+    const originalText = "Text";
+    const sample = API.createElement({ type: "text", text: originalText });
+    const textWidth = getLineWidth(
+      originalText,
+      getFontString(sample),
+      app.renderEnvironment,
+    );
+    const textHeight = getLineHeightInPx(sample.fontSize, sample.lineHeight);
+    const card = API.createElement({
+      type: "rectangle",
+      x: 100,
+      y: 100,
+      width: textWidth * scale,
+      height: textHeight * scale,
+    });
+    const label = {
+      ...sample,
+      containerId: card.id,
+      ...getShapeTextLayout(card, sample, fitShapeTextBox(card)),
+    };
+    act(() =>
+      app.updateScene({
+        elements: [
+          { ...card, boundElements: [{ id: label.id, type: "text" }] },
+          label,
+        ],
+        captureUpdate: CaptureUpdateAction.NEVER,
+      }),
+    );
+    const mouse = new Pointer("mouse");
+    mouse.rightClickAt(label.x + label.width / 2, label.y + label.height / 2);
+    fireEvent.click(await screen.findByTestId("autoFitCardToText"));
+    const fitted = () => app.scene.getNonDeletedElement(card.id)!;
+    await waitFor(() =>
+      expect(fitted().width * fitted().height).toBeCloseTo(
+        textWidth * textHeight * 1.3,
+      ),
+    );
+    expect(fitted()).toMatchObject({ x: 100, y: 100 });
+    expect(fitted().width / fitted().height).toBeCloseTo(
+      textWidth / textHeight,
+    );
+    const fittedLabel = getBoundTextElement(
+      fitted(),
+      app.scene.getNonDeletedElementsMap(),
+    )!;
+    const padding = fittedLabel.x - fitted().x;
+    expect(padding).toBeGreaterThan(0);
+    expect(fittedLabel.y - fitted().y).toBeCloseTo(padding);
+    expect(
+      fitted().x + fitted().width - fittedLabel.x - fittedLabel.width,
+    ).toBeCloseTo(padding);
+    expect(
+      fitted().y + fitted().height - fittedLabel.y - fittedLabel.height,
+    ).toBeCloseTo(padding);
+    expect(fittedLabel).toMatchObject({ originalText, text: originalText });
+    expect(fittedLabel.height).toBeGreaterThanOrEqual(textHeight);
+    act(() => app.actionManager.executeAction(app.actionManager.actions.undo));
+    expect(fitted().width).toBeCloseTo(textWidth * scale);
+    expect(fitted().height).toBeCloseTo(textHeight * scale);
+  },
+);
+
+it("keeps all four insets equal when a narrow card wraps its text", () => {
+  const card = API.createElement({ type: "rectangle", width: 60, height: 160 });
+  const label = API.createElement({
+    type: "text",
+    text: "A narrow card has to wrap this text onto several lines.",
+  });
+  const fitted = fitShapeToText(card, label)!;
+  const horizontalPadding = (fitted.card.width - fitted.text.width) / 2;
+  const verticalPadding = (fitted.card.height - fitted.text.height) / 2;
+  expect(horizontalPadding).toBeGreaterThan(0);
+  expect(verticalPadding).toBeCloseTo(horizontalPadding);
+  const lines = fitted.text.text.split("\n");
+  expect(lines.length).toBeGreaterThan(1);
+  expect(
+    lines.length * getLineHeightInPx(label.fontSize, label.lineHeight),
+  ).toBeLessThanOrEqual(fitted.text.height);
+  for (const line of lines) {
+    expect(getLineWidth(line, getFontString(label))).toBeLessThanOrEqual(
+      fitted.text.width,
+    );
+  }
+});
+
+it("remembers the text color chosen from the card text appearance menu", async () => {
+  await render(
+    <Excalidraw UIOptions={{ shapeTextOnly: true, libraryColorsOnly: true }} />,
+  );
+  const { app } = window.h;
+  const { label } = drawRectangle(new Pointer("mouse"));
+  const previousStroke = app.state.currentItemStrokeColor;
+  new Pointer("mouse").rightClickAt(
+    label.x + label.width / 2,
+    label.y + label.height / 2,
+  );
+  fireEvent.keyDown(await screen.findByTestId("objectStyle"), {
+    key: "ArrowRight",
+  });
+  const colors = await screen.findByRole("group", { name: "Text color" });
+  fireEvent.click(within(colors).getByRole("button", { name: "#FFFFFF" }));
+  expect(app.scene.getNonDeletedElement(label.id)?.strokeColor).toBe("#ffffff");
+  expect(app.state.currentItemStrokeColor).toBe(previousStroke);
+  const next = API.createElement({
+    type: "rectangle",
+    x: 400,
+    y: 100,
+    width: 180,
+    height: 120,
+  });
+  act(() => app.scene.insertElement(next));
+  act(() => app.text.ensureShapeTextBox(next));
+  expect(
+    getBoundTextElement(next, app.scene.getNonDeletedElementsMap())
+      ?.strokeColor,
+  ).toBe("#ffffff");
 });
 
 it("selects a card and opens its text inside a filled frame added above it", async () => {
@@ -209,6 +340,22 @@ it("edits and clips native LaTeX in a fixed box, including after restoring it", 
   )!;
   expect(bound.originalText).toBe(source);
   expect(rectangle).toMatchObject(size);
+  mouse.rightClickAt(bound.x + bound.width / 2, bound.y + bound.height / 2);
+  fireEvent.click(await screen.findByTestId("autoFitCardToText"));
+  await waitFor(() => expect(rectangle.width).toBeLessThan(size.width));
+  const layout = measureTextElementRuns(
+    bound,
+    bound.width,
+    window.h.app.renderEnvironment,
+  )!;
+  expect(
+    layout.lines.some((line) => line.runs.some((run) => run.type === "math")),
+  ).toBe(true);
+  expect(layout.width).toBeLessThanOrEqual(bound.width);
+  expect(layout.height).toBeLessThanOrEqual(bound.height);
+  const padding = (rectangle.width - bound.width) / 2;
+  expect(padding).toBeGreaterThan(0);
+  expect((rectangle.height - bound.height) / 2).toBeCloseTo(padding);
   const restored = restoreElements(scene.getElementsIncludingDeleted(), null, {
     repairBindings: true,
   });
@@ -299,6 +446,23 @@ it.each(["rectangle", "ellipse", "diamond"] as const)(
       height: 100,
       angle: (Math.PI / 2) as import("@excalidraw/math").Radians,
     });
+    const label = API.createElement({ type: "text", text: "Fit this label" });
+    const fitted = fitShapeToText(parent, label)!;
+    // For 90° rotation, the visual top-left corner has these coordinates.
+    const corner = ({ x, y, width, height }: typeof fitted.card) => [
+      x + (width + height) / 2,
+      y + (height - width) / 2,
+    ];
+    corner(fitted.card).forEach((coordinate, index) => {
+      expect(coordinate).toBeCloseTo(corner(parent)[index]);
+    });
+    expect(
+      isShapeTextBoxInside(
+        { ...parent, ...fitted.card },
+        fitted.text.shapeTextBox,
+      ),
+    ).toBe(true);
+
     const centered = fitShapeTextBox(parent);
     const smaller = moveShapeTextBox(parent, centered, 30, -35, "se");
     expect(isShapeTextBoxInside(parent, smaller)).toBe(true);

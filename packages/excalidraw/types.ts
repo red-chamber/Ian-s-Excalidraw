@@ -392,6 +392,7 @@ export interface AppState extends ElementsState {
   currentItemStrokeVariability: StrokeVariability;
   currentItemFontFamily: FontFamily;
   currentItemFontSize: number;
+  currentItemShapeTextColor: string;
   currentItemTextAlign: TextAlign;
   currentHoveredFontFamily: FontFamily | null;
   currentItemArrowType: ArrowType;
@@ -421,6 +422,7 @@ export interface AppState extends ElementsState {
     | { name: "settings" }
     | { name: "customizeToolbar" }
     | { name: "editFormula"; elementId: ExcalidrawElement["id"] }
+    | { name: "findReplaceText"; elementIds: readonly string[] }
     | { name: "elementLinkSelector"; sourceElementId: ExcalidrawElement["id"] }
     | { name: "charts"; data: Spreadsheet; rawText: string };
   /**
@@ -1316,6 +1318,7 @@ export type AppClassProperties = {
   readonly ownerDocument: Document;
   readonly ownerWindow: Window & typeof globalThis;
   renderEnvironment: RenderEnvironment;
+  readonly frameTitleFontFamily: App["frameTitleFontFamily"];
   api: App["api"];
   sessionExportThemeOverride: App["sessionExportThemeOverride"];
   interactiveCanvas: HTMLCanvasElement | null;

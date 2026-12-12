@@ -11,6 +11,7 @@ import {
   isTextElement,
   hasStrokeColor,
   hasTextInk,
+  isShapeTextLabel,
   toolIsArrow,
 } from "@excalidraw/element";
 
@@ -46,10 +47,12 @@ export const canChangeStrokeColor = (
   if (
     appState.colorLibrary &&
     (targetElements.length
-      ? targetElements.every((element) => hasTextInk(element.type))
-      : hasTextInk(
-          appState.editingTextElement?.type ?? appState.activeTool.type,
-        ))
+      ? targetElements.every(
+          (element) => hasTextInk(element.type) && !isShapeTextLabel(element),
+        )
+      : appState.editingTextElement
+      ? !isShapeTextLabel(appState.editingTextElement)
+      : hasTextInk(appState.activeTool.type))
   ) {
     return false;
   }
@@ -68,6 +71,7 @@ export const canChangeStrokeColor = (
       commonSelectedType !== "image" &&
       commonSelectedType !== "frame" &&
       commonSelectedType !== "magicframe") ||
+    !!appState.editingTextElement ||
     targetElements.some((element) => hasStrokeColor(element.type))
   );
 };

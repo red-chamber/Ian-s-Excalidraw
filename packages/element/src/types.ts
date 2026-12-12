@@ -361,6 +361,9 @@ export type ExcalidrawTextElementWithContainer = {
 
 export type FixedPoint = [number, number];
 
+/** True for both ends, or a single end during a drag. */
+export type ElbowArrowSnapToEdge = boolean | "start" | "end";
+
 export type BindMode = "inside" | "orbit" | "skip";
 
 export type FixedPointBinding = {

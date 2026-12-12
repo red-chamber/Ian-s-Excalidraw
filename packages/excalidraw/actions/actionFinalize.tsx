@@ -109,6 +109,10 @@ export const actionFinalize = register<FormData>({
         const effectiveGridSize = event[KEYS.CTRL_OR_CMD]
           ? null
           : app.getEffectiveGridSize();
+        const pointX = sceneCoords.x - linearElementEditor.pointerOffset.x;
+        const pointY = sceneCoords.y - linearElementEditor.pointerOffset.y;
+        const useUnsnappedPoint =
+          effectiveGridSize && !angleLocked && !event.altKey;
 
         const draggedPoints: PointsPositionUpdates =
           selectedPointsIndices.reduce((map, index) => {
@@ -118,8 +122,8 @@ export const actionFinalize = register<FormData>({
                 : LinearElementEditor.createPointAt(
                     element,
                     elementsMap,
-                    sceneCoords.x - linearElementEditor.pointerOffset.x,
-                    sceneCoords.y - linearElementEditor.pointerOffset.y,
+                    pointX,
+                    pointY,
                     effectiveGridSize,
                   ),
             });
@@ -130,15 +134,15 @@ export const actionFinalize = register<FormData>({
         bindOrUnbindBindingElement(
           element,
           draggedPoints,
-          sceneCoords.x,
-          sceneCoords.y,
+          useUnsnappedPoint ? pointX : sceneCoords.x,
+          useUnsnappedPoint ? pointY : sceneCoords.y,
           scene,
           appState,
           {
             newArrow,
             altKey: event.altKey,
             angleLocked,
-            gridSize: app.getEffectiveGridSize(),
+            gridSize: effectiveGridSize,
           },
         );
       } else if (isLineElement(element)) {
@@ -309,6 +313,7 @@ export const actionFinalize = register<FormData>({
               appState,
               {
                 newArrow,
+                gridSize: app.getEffectiveGridSize(),
               },
             );
           }

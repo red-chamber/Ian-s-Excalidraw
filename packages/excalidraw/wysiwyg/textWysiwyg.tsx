@@ -59,6 +59,7 @@ import {
 } from "@excalidraw/element";
 import {
   DEFAULT_COLOR_LIBRARY,
+  getDefaultShapeTextColor,
   getElementWithLibraryColors,
   resolveLibraryColor,
 } from "../colorLibrary";
@@ -315,8 +316,6 @@ const getLineCaretXFromNativeLayout = ({
   return measured ? measured.positions[0] - measured.left : null;
 };
 
-type SubmitHandler = () => void;
-
 export const textWysiwyg = ({
   onChange,
   onSubmit,
@@ -353,9 +352,11 @@ export const textWysiwyg = ({
   initialCaretSceneCoords?: { x: number; y: number } | null;
   /** range of `originalText` to select (takes precedence over the caret) */
   initialSelection?: { start: number; end: number } | null;
-}): SubmitHandler => {
-  const ownerDocument = excalidrawContainer?.ownerDocument ?? document;
-  const ownerWindow = ownerDocument.defaultView ?? window;
+}) => {
+  const ownerDocument = excalidrawContainer?.ownerDocument ?? app.ownerDocument;
+  const ownerWindow = ownerDocument.defaultView ?? app.ownerWindow;
+  let isDestroyed = false;
+  let pointerDownFrame: number | null = null;
   let mathEditor: ReturnType<
     typeof import("./mathTextEditor").mountMathTextEditor
   > | null = null;
@@ -408,6 +409,9 @@ export const textWysiwyg = ({
   let LAST_THEME = app.state.theme;
 
   const updateWysiwygStyle = () => {
+    if (isDestroyed) {
+      return;
+    }
     LAST_THEME = app.state.theme;
 
     const appState = app.state;
@@ -415,7 +419,7 @@ export const textWysiwyg = ({
       NonDeleted<ExcalidrawTextElement>
     >(element.id);
 
-    if (!updatedTextElement) {
+    if (!updatedTextElement || updatedTextElement.isDeleted) {
       return;
     }
     const { textAlign, verticalAlign } = updatedTextElement;
@@ -717,6 +721,15 @@ export const textWysiwyg = ({
               styleSource = editable.value;
               editable.dispatchEvent(new ownerWindow.Event("input"));
             }
+            if (element.shapeTextBox && (patch.color || patch.fontSize)) {
+              app.setState((state) => ({
+                currentItemShapeTextColor: patch.color
+                  ? getDefaultShapeTextColor(state.colorLibrary, patch.color)
+                  : state.currentItemShapeTextColor,
+                currentItemFontSize:
+                  patch.fontSize ?? state.currentItemFontSize,
+              }));
+            }
           },
           selectAll: () => {
             editable.select();
@@ -754,6 +767,7 @@ export const textWysiwyg = ({
       ]);
       if (
         isDestroyed ||
+        !editable.isConnected ||
         (!textStyles.length &&
           !stylesBeforeActivation?.length &&
           !getMathSpans(editable.value).length)
@@ -763,14 +777,17 @@ export const textWysiwyg = ({
       if (hasMath && !engineWasReady) {
         onChange?.({ nextOriginalText: editable.value, textStyles });
       }
+      if (isDestroyed || !editable.isConnected) {
+        return;
+      }
       if (mathEditor) {
         mathEditor.refreshFormulas();
         return;
       }
+      const shouldFocus = !formatMenu?.contains(ownerDocument.activeElement);
       editable.onblur = null;
       mathEditor = mountMathTextEditor(editable, {
         textStyles: stylesBeforeActivation ?? textStyles,
-        focusOnMount: !formatMenu?.contains(ownerDocument.activeElement),
         colorForDisplay,
         onContextMenu: openFormatMenu,
         onInput: (styles, source) => {
@@ -807,6 +824,9 @@ export const textWysiwyg = ({
         mathEditor.setStyles(textStyles);
       }
       updateWysiwygStyle();
+      if (shouldFocus && !isDestroyed) {
+        focusEditor();
+      }
     } catch (error) {
       console.error("Could not load inline formula editing", error);
     } finally {
@@ -1376,18 +1396,23 @@ export const textWysiwyg = ({
   // using a state variable instead of passing it to the handleSubmit callback
   // so that we don't need to create separate a callback for event handlers
   let submittedViaKeyboard = false;
+  const dispose = () => {
+    if (!isDestroyed) {
+      isDestroyed = true;
+      cleanup();
+    }
+  };
   const handleSubmit = () => {
     // prevent double submit
     if (isDestroyed) {
       return;
     }
 
-    isDestroyed = true;
     const finalStyles = mathEditor?.getStyles() ?? textStyles;
     // cleanup must be run before onSubmit otherwise when app blurs the wysiwyg
     // it'd get stuck in an infinite loop of blur→onSubmit after we re-focus the
     // wysiwyg on update
-    cleanup();
+    dispose();
     // torn down with the app (see AppText.destroy): its scene is gone, and
     // what was typed is in the last change it reported
     if (app.unmounted) {
@@ -1507,6 +1532,9 @@ export const textWysiwyg = ({
 
     if (observer) {
       observer.disconnect();
+    }
+    if (pointerDownFrame !== null) {
+      ownerWindow.cancelAnimationFrame(pointerDownFrame);
     }
 
     ownerWindow.removeEventListener("resize", updateWysiwygStyle);
@@ -1807,7 +1835,6 @@ export const textWysiwyg = ({
 
   // ---------------------------------------------------------------------------
 
-  let isDestroyed = false;
   // Whether the editor takes the scene's text when it changes from outside
   // (see the scene update handler). Typing makes the text the user's draft,
   // which is theirs until submitted: a collaborator typing into the same
@@ -1853,7 +1880,8 @@ export const textWysiwyg = ({
 
   // rAF (+ capture to by doubly sure) so we don't catch te pointerdown that
   // triggered the wysiwyg
-  ownerWindow.requestAnimationFrame(() => {
+  pointerDownFrame = ownerWindow.requestAnimationFrame(() => {
+    pointerDownFrame = null;
     ownerWindow.addEventListener("pointerdown", onPointerDown, {
       capture: true,
     });
@@ -1865,5 +1893,16 @@ export const textWysiwyg = ({
   editorBox!.appendChild(editable);
   void activateMathEditor();
 
-  return handleSubmit;
+  return {
+    submit: handleSubmit,
+    dispose,
+    focus: (selection: { start: number; end: number } | null) => {
+      if (selection) {
+        pendingInitialSelection = null;
+        editable.setSelectionRange(selection.start, selection.end);
+        mathEditor?.setSelection(selection.start, selection.end);
+      }
+      focusEditor();
+    },
+  };
 };

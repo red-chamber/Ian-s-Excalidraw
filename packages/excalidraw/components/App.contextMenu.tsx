@@ -1,12 +1,12 @@
 import {
   getContainerElement,
-  getShapeTextLayout,
-  fitShapeTextBox,
+  fitShapeToText,
   hitElementItself,
   isSelectedViaGroup,
   isShapeTextContainer,
   isTextElement,
-  newElementWith,
+  loadMathTextForElements,
+  updateBoundElements,
 } from "@excalidraw/element";
 import { CaptureUpdateAction } from "@excalidraw/history";
 import { pointFrom } from "@excalidraw/math";
@@ -65,6 +65,10 @@ import { actionPaste } from "../actions/actionClipboard";
 import { editFormulaAction } from "../actions/actionEditFormula";
 import { actionCopyElementLink } from "../actions/actionElementLink";
 import { actionUnlockAllElements } from "../actions/actionElementLock";
+import {
+  actionFindReplaceText,
+  getSearchableText,
+} from "../actions/actionFindReplaceText";
 import {
   actionRemoveAllElementsFromFrame,
   actionSelectAllElementsInFrame,
@@ -334,8 +338,12 @@ export class AppContextMenu {
       return [actionCopy, ...options];
     }
 
-    const multipleSelected =
-      this.app.scene.getSelectedElements(this.app.state).length > 1;
+    const selected = this.app.scene.getSelectedElements(this.app.state);
+    const multipleSelected = selected.length > 1;
+    const findReplace =
+      (element ? isTextElement(element) : selected.every(isTextElement)) &&
+      selected.some(({ id }) => getSearchableText(this.app, id)) &&
+      actionFindReplaceText;
     if (
       this.app.props.UIOptions.shapeTextOnly &&
       !multipleSelected &&
@@ -367,35 +375,45 @@ export class AppContextMenu {
             return false;
           },
         },
+        findReplace,
         element.shapeTextBox &&
+          !!element.originalText.trim() &&
           isShapeTextContainer(container) && {
-            name: "fitShapeText",
-            label: "labels.fitShapeText",
+            name: "autoFitCardToText",
+            label: "labels.autoFitCardToText",
             trackEvent: false,
-            perform: (elements, _state, _data, app) => {
+            perform: async (_elements, _state, _data, app) => {
               const current = app.scene.getNonDeletedElement(element.id);
-              const parent = isTextElement(current)
-                ? app.scene.getContainerElement(current)
+              if (!isTextElement(current) || !current.shapeTextBox) {
+                return false;
+              }
+              await loadMathTextForElements([current]).catch(console.error);
+              const parent = current.containerId
+                ? app.scene.getNonDeletedElement(current.containerId)
                 : null;
               if (
-                !isTextElement(current) ||
+                app.scene.getNonDeletedElement(current.id) !== current ||
                 !isShapeTextContainer(parent) ||
                 parent.locked ||
                 current.locked
               ) {
                 return false;
               }
-              const layout = getShapeTextLayout(
-                parent,
-                current,
-                fitShapeTextBox(parent),
-                undefined,
-                app.renderEnvironment,
-              );
+              const { scene, renderEnvironment } = app;
+              const fit = fitShapeToText(parent, current, renderEnvironment);
+              if (!fit) {
+                return false;
+              }
+              const mutationOptions = {
+                informMutation: false,
+                isDragging: false,
+              };
+              scene.mutateElement(parent, fit.card, mutationOptions);
+              scene.mutateElement(current, fit.text, mutationOptions);
+              updateBoundElements(parent, scene, { renderEnvironment });
+              updateBoundElements(current, scene, { renderEnvironment });
               return {
-                elements: elements.map((el) =>
-                  el.id === current.id ? newElementWith(current, layout) : el,
-                ),
+                elements: scene.getElementsIncludingDeleted(),
                 captureUpdate: CaptureUpdateAction.IMMEDIATELY,
               };
             },
@@ -430,6 +448,7 @@ export class AppContextMenu {
         !Object.values(this.app.state.selectedGroupIds).some(Boolean);
       return [
         formulaId ? editFormulaAction(formulaId) : null,
+        findReplace,
         ...getContextProperties(this.app, editCommonProperties),
         actionToggleCropEditor,
         actionConvertToPieSlice,
@@ -481,6 +500,7 @@ export class AppContextMenu {
 
     return [
       formulaId ? editFormulaAction(formulaId) : null,
+      findReplace,
       CONTEXT_MENU_SEPARATOR,
       actionCut,
       actionCopy,

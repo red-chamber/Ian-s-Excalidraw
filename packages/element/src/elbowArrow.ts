@@ -62,6 +62,7 @@ import { ELBOW_ARROW_CORNER_RADIUS } from "./shape";
 import type { Heading } from "./heading";
 import type {
   Arrowhead,
+  ElbowArrowSnapToEdge,
   ElementsMap,
   ExcalidrawBindableElement,
   FixedPointBinding,
@@ -901,7 +902,7 @@ export const updateElbowArrowPoints = (
     isMidpointSnappingEnabled?: boolean;
     startInside?: boolean;
     endInside?: boolean;
-    snapToEdge?: boolean;
+    snapToEdge?: ElbowArrowSnapToEdge;
   },
 ): ElementUpdate<ExcalidrawElbowArrowElement> => {
   if (arrow.points.length < 2) {
@@ -1197,7 +1198,7 @@ const getElbowArrowData = (
     isMidpointSnappingEnabled?: boolean;
     startInside?: boolean;
     endInside?: boolean;
-    snapToEdge?: boolean;
+    snapToEdge?: ElbowArrowSnapToEdge;
   },
 ) => {
   const origStartGlobalPoint: GlobalPoint = pointTranslate<
@@ -1292,7 +1293,9 @@ const getElbowArrowData = (
           // a non-dragged start reverting to orbit still snaps to its outline.
           startRevertsToOrbit || options?.isBindingEnabled,
           options?.isMidpointSnappingEnabled,
-          options?.snapToEdge || arrow.startBinding?.snapToEdge,
+          options?.snapToEdge === true ||
+            options?.snapToEdge === "start" ||
+            arrow.startBinding?.snapToEdge,
         );
   const endGlobalPoint =
     endBoundInsideElement && arrow.endBinding
@@ -1318,7 +1321,9 @@ const getElbowArrowData = (
           options?.isDragging,
           options?.isBindingEnabled,
           options?.isMidpointSnappingEnabled,
-          options?.snapToEdge || arrow.endBinding?.snapToEdge,
+          options?.snapToEdge === true ||
+            options?.snapToEdge === "end" ||
+            arrow.endBinding?.snapToEdge,
         );
   // Routes start right where inside ends are, so the elements they're in are
   // not routed around
@@ -2430,6 +2435,7 @@ const getGlobalPoint = (
       fixedPointRatio || [0, 0],
       element,
       elementsMap ?? arrayToMap([element]),
+      snapToEdge,
     );
   }
 

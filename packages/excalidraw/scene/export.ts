@@ -15,6 +15,7 @@ import {
   toBrandedType,
   applyDarkModeFilter,
   removeDarkModeFilter,
+  type FontFamily,
 } from "@excalidraw/common";
 
 import {
@@ -66,7 +67,7 @@ import type {
 import { cleanAppStateForExport } from "../appState";
 import {
   getElementWithLibraryColors,
-  getFixedFrameTitleStyle,
+  getFrameTitleStyle,
   resolveLibraryColor,
 } from "../colorLibrary";
 import type { ColorLibrary } from "../colorLibrary";
@@ -155,12 +156,19 @@ const addFrameLabelsAsTextElements = (
     theme: Theme;
     renderEnvironment: RenderEnvironment;
     colorLibrary?: ColorLibrary | null;
+    frameTitleFontFamily?: FontFamily;
   },
 ) => {
   const nextElements: NonDeletedExcalidrawElement[] = [];
   for (const element of elements) {
     if (isFrameLikeElement(element)) {
-      const titleStyle = getFixedFrameTitleStyle(element);
+      const linked =
+        opts.frameTitleFontFamily !== undefined && element.type === "frame";
+      const colorLibrary = opts.colorLibrary ?? null;
+      const titleStyle = getFrameTitleStyle(
+        element,
+        linked ? { colorLibrary, dark: opts.theme === THEME.DARK } : undefined,
+      );
       const badge = titleStyle?.backgroundColor ? titleStyle : null;
       const paddingX = badge?.paddingX ?? 0;
       const paddingY = badge?.paddingY ?? 0;
@@ -168,7 +176,10 @@ const addFrameLabelsAsTextElements = (
         newTextElement({
           x: element.x + paddingX,
           y: element.y - FRAME_STYLE.nameOffsetY - paddingY,
-          fontFamily: FONT_FAMILY.Helvetica,
+          fontFamily: linked
+            ? opts.frameTitleFontFamily
+            : FONT_FAMILY.Helvetica,
+          opacity: linked ? element.opacity : 100,
           fontSize: titleStyle?.fontSize ?? FRAME_STYLE.nameFontSize,
           lineHeight: (titleStyle
             ? 1
@@ -186,7 +197,12 @@ const addFrameLabelsAsTextElements = (
         });
       textElement.y -= textElement.height;
       if (titleStyle?.color) {
-        textElement.customData = { preserveColors: true };
+        textElement.customData = {
+          preserveColors: true,
+          ...(titleStyle.outlineWidth && {
+            frameTitleOutlineWidth: titleStyle.outlineWidth,
+          }),
+        };
       }
 
       textElement = truncateText(
@@ -203,10 +219,10 @@ const addFrameLabelsAsTextElements = (
             y: textElement.y - paddingY,
             width: textElement.width + 2 * paddingX,
             height: textElement.height + 2 * paddingY,
-            backgroundColor: resolveLibraryColor(
-              opts.colorLibrary ?? null,
-              badge.backgroundColor,
-            ),
+            backgroundColor: linked
+              ? badge.backgroundColor
+              : resolveLibraryColor(colorLibrary, badge.backgroundColor),
+            opacity: linked ? element.opacity : 100,
             strokeColor: "transparent",
             fillStyle: "solid",
             roughness: 0,
@@ -243,6 +259,7 @@ const prepareElementsForRender = ({
   theme,
   renderEnvironment,
   colorLibrary,
+  frameTitleFontFamily,
 }: {
   elements: readonly NonDeletedExcalidrawElement[];
   exportingFrame: ExcalidrawFrameLikeElement | null | undefined;
@@ -250,6 +267,7 @@ const prepareElementsForRender = ({
   theme: Theme;
   renderEnvironment: RenderEnvironment;
   colorLibrary?: ColorLibrary | null;
+  frameTitleFontFamily?: FontFamily;
 }) => {
   let nextElements: readonly NonDeletedExcalidrawElement[];
 
@@ -264,6 +282,7 @@ const prepareElementsForRender = ({
       theme,
       renderEnvironment,
       colorLibrary,
+      frameTitleFontFamily,
     });
   } else {
     nextElements = elements;
@@ -348,6 +367,8 @@ type ExportEnvironment = {
 type ExportSceneBaseConfig = {
   /** Apply the editor's material palette to the rendered image. */
   colorLibrary?: ColorLibrary | null;
+  /** Link regular frame labels to their outline and use the active body font. */
+  frameTitleFontFamily?: FontFamily;
   /**
    * @default "light"
    */
@@ -722,6 +743,7 @@ const configExportDimension = async ({
     exportingFrame,
     theme,
     colorLibrary: cfg.colorLibrary,
+    frameTitleFontFamily: cfg.frameTitleFontFamily,
     frameRendering,
     renderEnvironment,
   });
@@ -785,7 +807,11 @@ const configExportDimension = async ({
   if (cfg.environment?.loadFonts) {
     await cfg.environment.loadFonts();
   } else {
-    await Fonts.loadElementsFonts(elements, fonts, { recordFailure: false });
+    await Fonts.loadElementsFonts(
+      cfg.frameTitleFontFamily === undefined ? elements : elementsForRender,
+      fonts,
+      { recordFailure: false },
+    );
   }
 
   // value used to scale the canvas context. By default, we use this to
@@ -1054,6 +1080,7 @@ type ExportToSvgConfig = Pick<
   ExportSceneBaseConfig,
   | "canvasBackgroundColor"
   | "colorLibrary"
+  | "frameTitleFontFamily"
   | "padding"
   | "theme"
   | "exportingFrame"
@@ -1226,9 +1253,11 @@ const exportToSvg = async ({
 
   const fontFaces =
     config?.skipInliningFonts !== true
-      ? await Fonts.generateFontFaceDeclarations(elements, fonts, {
-          recordFailure: false,
-        })
+      ? await Fonts.generateFontFaceDeclarations(
+          cfg.frameTitleFontFamily === undefined ? elements : elementsForRender,
+          fonts,
+          { recordFailure: false },
+        )
       : [];
 
   const delimiter = "\n      "; // 6 spaces
@@ -1375,6 +1404,8 @@ export const getExportContentSize = ({
   frames,
   theme = THEME.LIGHT,
   renderEnvironment,
+  colorLibrary,
+  frameTitleFontFamily,
 }: {
   elements: readonly NonDeletedExcalidrawElement[];
   exportingFrame?: NonDeleted<ExcalidrawFrameLikeElement> | null;
@@ -1382,6 +1413,8 @@ export const getExportContentSize = ({
   frames?: ExportSceneBaseConfig["frames"];
   theme?: Theme;
   renderEnvironment?: RenderEnvironment;
+  colorLibrary?: ColorLibrary | null;
+  frameTitleFontFamily?: FontFamily;
 }): ExportContentSize => {
   const restoredElements = getNonDeletedElements(
     restoreElements(elements, null, { deleteInvisibleElements: true }),
@@ -1395,6 +1428,8 @@ export const getExportContentSize = ({
     theme,
     frameRendering,
     renderEnvironment: resolvedRenderEnvironment,
+    colorLibrary,
+    frameTitleFontFamily,
   });
   const [, , width, height] = getCanvasSize(
     exportingFrame ? [exportingFrame] : getRootElements(elementsForRender),

@@ -13,7 +13,15 @@ const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);
 const outputJax = new SVG({ fontCache: "none" });
 
-type VectorTag = "g" | "path" | "rect" | "text" | "line" | "circle" | "ellipse";
+type VectorTag =
+  | "g"
+  | "svg"
+  | "path"
+  | "rect"
+  | "text"
+  | "line"
+  | "circle"
+  | "ellipse";
 export type MathVectorNode = {
   tag: VectorTag;
   attrs: Record<string, string>;
@@ -28,7 +36,7 @@ export type MathVector = {
 };
 
 const containsTag = (tag: string): tag is VectorTag =>
-  ["g", "path", "rect", "text", "line", "circle", "ellipse"].includes(tag);
+  /^(g|svg|path|rect|text|line|circle|ellipse)$/.test(tag);
 
 const getNodes = (node: LiteElement): MathVectorNode[] =>
   adaptor.childNodes(node).flatMap((child) => {
@@ -41,7 +49,7 @@ const getNodes = (node: LiteElement): MathVectorNode[] =>
       adaptor
         .allAttributes(element)
         .filter(({ name }) =>
-          /^(d|x|y|width|height|x1|y1|x2|y2|cx|cy|r|rx|ry|transform|fill|stroke|stroke-width|font-family|font-size|font-style|font-weight|text-anchor)$/.test(
+          /^(d|x|y|width|height|x1|y1|x2|y2|cx|cy|r|rx|ry|viewBox|preserveAspectRatio|overflow|transform|fill|stroke|stroke-width|font-family|font-size|font-style|font-weight|text-anchor)$/.test(
             name,
           ),
         )

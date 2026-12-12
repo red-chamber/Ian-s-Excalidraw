@@ -70,6 +70,7 @@ import type {
 } from "@excalidraw/element/types";
 
 import { actionTextAutoResize } from "../actions/actionTextAutoResize";
+import { getDefaultShapeTextColor } from "../colorLibrary";
 import { withBatchedUpdates } from "../reactUtils";
 import { SnapCache, snapResizingElements } from "../snapping";
 import {
@@ -116,16 +117,32 @@ type AppTextDependencies = {
 export class AppText {
   constructor(private app: App, private dependencies: AppTextDependencies) {}
 
-  public textWysiwygSubmitHandler: ReturnType<typeof textWysiwyg> | null = null;
+  private textEditor:
+    | (ReturnType<typeof textWysiwyg> & { elementId: string })
+    | null = null;
+
+  public get textWysiwygSubmitHandler() {
+    return this.textEditor?.submit ?? null;
+  }
 
   /**
    * Tears down an open text editor with the app: its listeners on the window
    * would otherwise outlive it.
    */
   public destroy = () => {
-    this.textWysiwygSubmitHandler?.();
-    this.textWysiwygSubmitHandler = null;
+    const editor = this.textEditor;
+    this.textEditor = null;
+    editor?.dispose();
   };
+
+  public disposeInactiveEditor() {
+    if (
+      this.textEditor &&
+      this.textEditor.elementId !== this.app.state.editingTextElement?.id
+    ) {
+      this.destroy();
+    }
+  }
   private getTextCreationGridPoint = (x: number, y: number) => {
     const effectiveGridSize = this.app.getEffectiveGridSize();
 
@@ -213,7 +230,7 @@ export class AppText {
   };
 
   public handleTextWysiwyg(
-    element: NonDeleted<ExcalidrawTextElement>,
+    requestedElement: NonDeleted<ExcalidrawTextElement>,
     {
       isExistingElement = false,
       initialCaretSceneCoords = null,
@@ -229,6 +246,15 @@ export class AppText {
       initialSelection?: { start: number; end: number } | null;
     },
   ) {
+    if (this.textEditor?.elementId === requestedElement.id) {
+      this.textEditor.focus(initialSelection);
+      return;
+    }
+    this.textEditor?.submit();
+    const element = this.app.scene.getNonDeletedElement(requestedElement.id);
+    if (!isTextElement(element)) {
+      return;
+    }
     const elementsMap = this.app.scene.getElementsMapIncludingDeleted();
 
     const updateElement = (
@@ -355,7 +381,7 @@ export class AppText {
       }
     };
 
-    this.textWysiwygSubmitHandler = textWysiwyg({
+    const editor = textWysiwyg({
       canvas: this.app.canvas,
       getViewportCoords: (x, y) => {
         const { x: viewportX, y: viewportY } = sceneCoordsToViewportCoords(
@@ -380,7 +406,10 @@ export class AppText {
       }),
       onSubmit: withBatchedUpdates(
         ({ viaKeyboard, nextOriginalText, textStyles }) => {
-          this.textWysiwygSubmitHandler = null;
+          if (this.textEditor?.submit !== editor.submit) {
+            return;
+          }
+          this.textEditor = null;
 
           const isDeleted = !element.shapeTextBox && !nextOriginalText.trim();
           updateElement(nextOriginalText, isDeleted, textStyles);
@@ -462,6 +491,8 @@ export class AppText {
       // if needed)
       autoSelect: !this.app.editorInterface.isTouchScreen,
     });
+    this.textEditor = { ...editor, elementId: element.id };
+    this.app.setState({ editingTextElement: element });
     // deselect all other elements when inserting text
     this.app.selection.clear();
     // the canvas keeps the cursor of what was hovered (the selected text's
@@ -509,7 +540,10 @@ export class AppText {
       fontFamily: state.currentItemFontFamily,
       textAlign: "center",
       verticalAlign: VERTICAL_ALIGN.MIDDLE,
-      strokeColor: state.currentItemStrokeColor,
+      strokeColor: getDefaultShapeTextColor(
+        state.colorLibrary,
+        state.currentItemShapeTextColor,
+      ),
       containerId: container.id,
       groupIds: container.groupIds,
       frameId: container.frameId,
@@ -1239,8 +1273,6 @@ export class AppText {
         }),
       });
     }
-    this.app.setState({ editingTextElement: element });
-
     if (!existingTextElement) {
       if (container && shouldBindToContainer) {
         const containerIndex = this.app.scene.getElementIndex(container.id);
@@ -1275,6 +1307,7 @@ export class AppText {
     } else {
       this.app.setState({
         newElement: element,
+        editingTextElement: element,
         multiElement: null,
       });
     }

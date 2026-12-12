@@ -124,7 +124,7 @@ import {
 } from "../scene";
 
 import { updateActiveTool } from "../appState";
-import { restoreColorLibrary } from "../colorLibrary";
+import { getDefaultShapeTextColor, restoreColorLibrary } from "../colorLibrary";
 import { restoreToolbarTools } from "../toolbarPreferences";
 
 import type { AppState, BinaryFiles, LibraryItem } from "../types";
@@ -380,7 +380,7 @@ const repairBinding = <T extends ExcalidrawArrowElement>(
         | ExcalidrawElbowArrowElement["startBinding"]
         | ExcalidrawElbowArrowElement["endBinding"] = {
         ...binding,
-        fixedPoint: normalizeFixedPoint(binding.fixedPoint),
+        fixedPoint: normalizeFixedPoint(binding.fixedPoint, binding.snapToEdge),
         mode: binding.mode || "orbit",
       };
 
@@ -401,7 +401,10 @@ const repairBinding = <T extends ExcalidrawArrowElement>(
         return {
           elementId: binding.elementId,
           mode: binding.mode,
-          fixedPoint: normalizeFixedPoint(binding.fixedPoint),
+          fixedPoint: normalizeFixedPoint(
+            binding.fixedPoint,
+            binding.snapToEdge,
+          ),
           ...(binding.snapToEdge === true && { snapToEdge: true }),
         } as FixedPointBinding | null;
       }
@@ -1413,6 +1416,10 @@ export const restoreAppState = (
   };
   nextAppState.fontTopPicks = restoreFontTopPicks(nextAppState.fontTopPicks);
   nextAppState.colorLibrary = restoreColorLibrary(nextAppState.colorLibrary);
+  nextAppState.currentItemShapeTextColor = getDefaultShapeTextColor(
+    null,
+    nextAppState.currentItemShapeTextColor,
+  );
 
   // legacy
   if ((appState as any).currentItemStrokeWidth !== undefined) {

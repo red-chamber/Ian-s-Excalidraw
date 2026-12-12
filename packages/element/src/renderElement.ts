@@ -12,6 +12,7 @@ import {
 
 import {
   BOUND_TEXT_PADDING,
+  COLOR_WHITE,
   DEFAULT_REDUCED_GLOBAL_ALPHA,
   ELEMENT_READY_TO_ERASE_OPACITY,
   FRAME_STYLE,
@@ -749,12 +750,24 @@ const drawElementOnCanvas = (
             element,
             lineHeightPx * lines.length,
           );
+          const titleOutline =
+            renderConfig.isExporting &&
+            element.customData?.frameTitleOutlineWidth;
+          const outlineWidth =
+            typeof titleOutline === "number" && titleOutline > 0
+              ? titleOutline
+              : 0;
+          if (outlineWidth) {
+            context.strokeStyle = COLOR_WHITE;
+            context.lineJoin = "round";
+            context.lineWidth = outlineWidth;
+          }
           for (let index = 0; index < lines.length; index++) {
-            context.fillText(
-              lines[index],
-              horizontalOffset,
-              top + index * lineHeightPx + verticalOffset,
-            );
+            const baseline = top + index * lineHeightPx + verticalOffset;
+            if (outlineWidth) {
+              context.strokeText(lines[index], horizontalOffset, baseline);
+            }
+            context.fillText(lines[index], horizontalOffset, baseline);
           }
         });
         if (shouldTemporarilyAttach) {

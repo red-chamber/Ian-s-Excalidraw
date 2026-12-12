@@ -8,6 +8,7 @@ import { nanoid } from "nanoid";
 import { clamp, pointFrom, pointDistance } from "@excalidraw/math";
 
 import {
+  CANVAS_SEARCH_TAB,
   COLOR_PALETTE,
   CODES,
   shouldResizeFromCenter,
@@ -16,6 +17,7 @@ import {
   isArrowKey,
   KEYS,
   CURSOR_TYPE,
+  DEFAULT_SIDEBAR,
   DEFAULT_STROKE_STREAMLINE,
   DEFAULT_STROKE_STREAMLINE_PRECISE,
   DRAGGING_THRESHOLD,
@@ -48,6 +50,7 @@ import {
   debounce,
   distance,
   getFontString,
+  getFontFamilyString,
   getNearestScrollableContainer,
   isInputLike,
   isToolIcon,
@@ -250,6 +253,7 @@ import type {
 } from "@excalidraw/element/types";
 
 import type {
+  LinearPointAxisSnap,
   RenderEnvironment,
   TransformHandleDirection,
 } from "@excalidraw/element";
@@ -288,7 +292,7 @@ import {
   DEFAULT_COLOR_LIBRARY,
   LIBRARY_BLACK,
   canUseLibraryColor,
-  getFixedFrameTitleStyle,
+  getFrameTitleStyle,
   importLibraryColors,
   resolveLibraryColor,
 } from "../colorLibrary";
@@ -2046,6 +2050,12 @@ class App extends React.Component<AppProps, AppState> {
     );
   }
 
+  public get frameTitleFontFamily() {
+    return this.props.UIOptions.shapeTextOnly
+      ? this.props.UIOptions.textFontFamily ?? this.state.currentItemFontFamily
+      : undefined;
+  }
+
   private getFrameNameDOMId = (frameElement: ExcalidrawElement) => {
     return `${this.id}-frame-name-${frameElement.id}`;
   };
@@ -2109,6 +2119,11 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     const isDarkTheme = this.state.theme === THEME.DARK;
+    const frameTitleFontFamily = this.frameTitleFontFamily;
+    const frameTitleFont =
+      frameTitleFontFamily === undefined
+        ? undefined
+        : getFontFamilyString({ fontFamily: frameTitleFontFamily });
     const nonDeletedFramesLikes = this.scene.getNonDeletedFramesLikes();
 
     const focusedSearchMatch =
@@ -2166,19 +2181,34 @@ class App extends React.Component<AppProps, AppState> {
       let frameNameJSX;
 
       const frameName = getFrameLikeTitle(f);
-      const fixedTitle = getFixedFrameTitleStyle(f);
+      const linked = frameTitleFontFamily !== undefined && f.type === "frame";
+      const fixedTitle = getFrameTitleStyle(
+        f,
+        linked
+          ? { colorLibrary: this.state.colorLibrary, dark: isDarkTheme }
+          : undefined,
+      );
       const fontSize = fixedTitle?.fontSize ?? FRAME_STYLE.nameFontSize;
       const nameBackground = fixedTitle?.backgroundColor
-        ? resolveLibraryColor(
-            this.state.colorLibrary,
-            fixedTitle.backgroundColor,
-          )
+        ? linked
+          ? fixedTitle.backgroundColor
+          : resolveLibraryColor(
+              this.state.colorLibrary,
+              fixedTitle.backgroundColor,
+            )
         : undefined;
       const nameColor = fixedTitle?.color
         ? resolveLibraryColor(this.state.colorLibrary, fixedTitle.color)
         : isDarkTheme
         ? FRAME_STYLE.nameColorDarkTheme
         : FRAME_STYLE.nameColorLightTheme;
+      const nameFont = linked ? frameTitleFont : undefined;
+      const nameOutline = fixedTitle?.outlineWidth
+        ? {
+            WebkitTextStroke: `${fixedTitle.outlineWidth}px white`,
+            paintOrder: "stroke fill",
+          }
+        : undefined;
 
       if (f.id === this.state.editingFrame) {
         const frameNameInEdit = frameName;
@@ -2218,8 +2248,9 @@ class App extends React.Component<AppProps, AppState> {
               padding: `${FRAME_NAME_EDIT_PADDING}px`,
               borderRadius: 4,
               boxShadow: "inset 0 0 0 1px var(--color-primary)",
-              fontFamily: "Assistant",
+              fontFamily: nameFont ?? "Assistant",
               fontSize: `${fontSize}px`,
+              ...nameOutline,
               transform: `translate(-${FRAME_NAME_EDIT_PADDING}px, ${FRAME_NAME_EDIT_PADDING}px)`,
               color: nameColor,
               overflow: "hidden",
@@ -2262,8 +2293,10 @@ class App extends React.Component<AppProps, AppState> {
             left: `${x1 - this.state.offsetLeft}px`,
             zIndex: 2,
             fontSize,
+            fontFamily: nameFont,
             color: nameColor,
             lineHeight: fixedTitle ? 1 : FRAME_STYLE.nameLineHeight,
+            ...nameOutline,
             ...(fixedTitle &&
               nameBackground &&
               f.id !== this.state.editingFrame && {
@@ -2272,6 +2305,10 @@ class App extends React.Component<AppProps, AppState> {
                 borderRadius: fixedTitle.borderRadius,
               }),
             width: "max-content",
+            boxSizing:
+              linked && f.id !== this.state.editingFrame
+                ? "border-box"
+                : undefined,
             maxWidth:
               focusedSearchMatch?.id === f.id && focusedSearchMatch?.focus
                 ? "none"
@@ -2771,6 +2808,7 @@ class App extends React.Component<AppProps, AppState> {
       {
         name: this.getName(),
         exportingFrame: opts.exportingFrame,
+        frameTitleFontFamily: this.frameTitleFontFamily,
         fontResolvers: this.fonts.instance.fontResolvers,
         renderEnvironment: this.renderEnvironment,
       },
@@ -3118,7 +3156,6 @@ class App extends React.Component<AppProps, AppState> {
 
     let didUpdate = false;
 
-    let editingTextElement: AppState["editingTextElement"] | null = null;
     if (actionResult.elements) {
       const appState = actionResult.appState;
       const snapLoadedArrows =
@@ -3148,7 +3185,7 @@ class App extends React.Component<AppProps, AppState> {
       this.addNewImagesToImageCache();
     }
 
-    if (actionResult.appState || editingTextElement || this.state.contextMenu) {
+    if (actionResult.appState || this.state.contextMenu) {
       let viewModeEnabled = actionResult?.appState?.viewModeEnabled || false;
       let zenModeEnabled = actionResult?.appState?.zenModeEnabled || false;
       const theme =
@@ -3170,24 +3207,21 @@ class App extends React.Component<AppProps, AppState> {
         zenModeEnabled = this.props.zenModeEnabled;
       }
 
-      editingTextElement = actionResult.appState?.editingTextElement || null;
-
-      // make sure editingTextElement points to latest element reference
-      if (actionResult.elements && editingTextElement) {
-        const editingTextElementId = editingTextElement.id;
-        const nextElement = actionResult.elements.find(
-          (element) => element.id === editingTextElementId,
-        );
-        editingTextElement =
-          nextElement &&
-          isNonDeletedElement(nextElement) &&
-          isTextElement(nextElement)
-            ? nextElement
-            : null;
-      }
-
       this.setState((prevAppState) => {
         const actionAppState = actionResult.appState || {};
+        // An unrelated state change (e.g. a viewport action) keeps the edit open.
+        let { editingTextElement = prevAppState.editingTextElement } =
+          actionAppState;
+        if (actionResult.elements && editingTextElement) {
+          const { id } = editingTextElement;
+          const next = actionResult.elements.find(
+            (element) => element.id === id,
+          );
+          editingTextElement =
+            next && isTextElement(next) && isNonDeletedElement(next)
+              ? next
+              : null;
+        }
         const colorLibrary =
           prevAppState.colorLibrary &&
           actionResult.loadFonts &&
@@ -3199,6 +3233,7 @@ class App extends React.Component<AppProps, AppState> {
                   actionAppState.viewBackgroundColor ??
                     prevAppState.viewBackgroundColor,
                 ],
+                { legacyFrameTitleColors: !this.props.UIOptions.shapeTextOnly },
               )
             : actionAppState.colorLibrary ?? prevAppState.colorLibrary;
         const strokeColor =
@@ -3595,6 +3630,10 @@ class App extends React.Component<AppProps, AppState> {
         isLoading: opts?.resetLoadingState ? false : state.isLoading,
         theme: this.state.theme,
         colorLibrary: state.colorLibrary,
+        ...(this.props.UIOptions.shapeTextOnly && {
+          currentItemFontSize: state.currentItemFontSize,
+          currentItemShapeTextColor: state.currentItemShapeTextColor,
+        }),
         ...(state.colorLibrary && {
           currentItemStrokeColor: LIBRARY_BLACK,
           currentItemStickynoteStrokeColor: LIBRARY_BLACK,
@@ -3672,6 +3711,13 @@ class App extends React.Component<AppProps, AppState> {
       deleteInvisibleElements: true,
     });
     let restoredAppState = restoreAppState(initialData?.appState, null);
+    if (
+      this.props.UIOptions.shapeTextOnly &&
+      restoredAppState.openSidebar?.name === DEFAULT_SIDEBAR.name &&
+      restoredAppState.openSidebar.tab === CANVAS_SEARCH_TAB
+    ) {
+      restoredAppState.openSidebar = null;
+    }
     restoredAppState.colorLibrary = this.props.UIOptions.libraryColorsOnly
       ? importLibraryColors(
           restoredAppState.colorLibrary ?? DEFAULT_COLOR_LIBRARY,
@@ -3682,6 +3728,7 @@ class App extends React.Component<AppProps, AppState> {
               (colors) => colors ?? [],
             ),
           ],
+          { legacyFrameTitleColors: !this.props.UIOptions.shapeTextOnly },
         )
       : null;
     if (this.props.UIOptions.shapeTextOnly) {
@@ -4368,8 +4415,16 @@ class App extends React.Component<AppProps, AppState> {
       return;
     }
 
+    this.text.disposeInactiveEditor();
+
     this.fonts.onPropsUpdated(prevProps);
     const textFontFamily = this.props.UIOptions.textFontFamily;
+    if (
+      prevProps.UIOptions.textFontFamily !== textFontFamily ||
+      prevState.currentItemFontFamily !== this.state.currentItemFontFamily
+    ) {
+      this.frameNameBoundsCache._cache.clear();
+    }
     if (prevProps.UIOptions.textFontFamily !== textFontFamily) {
       this.store.scheduleAction(CaptureUpdateAction.NEVER);
       this.scene.setTextFontFamily(textFontFamily, this.renderEnvironment);
@@ -4752,7 +4807,14 @@ class App extends React.Component<AppProps, AppState> {
       {
         ...this.state,
         colorLibrary: this.state.colorLibrary
-          ? importLibraryColors(this.state.colorLibrary, duplicatedElements)
+          ? importLibraryColors(
+              this.state.colorLibrary,
+              duplicatedElements,
+              [],
+              {
+                legacyFrameTitleColors: !this.props.UIOptions.shapeTextOnly,
+              },
+            )
           : null,
         // keep sidebar (presumably the library) open if it's docked and
         // can fit.
@@ -8705,6 +8767,11 @@ class App extends React.Component<AppProps, AppState> {
               this.state,
               {
                 newArrow: Boolean(this.state.newElement),
+                gridSize: event[KEYS.CTRL_OR_CMD]
+                  ? null
+                  : this.getEffectiveGridSize(),
+                altKey: event.altKey,
+                angleLocked: shouldRotateWithDiscreteAngle(event.nativeEvent),
               },
             )
           : { end: { mode: undefined } };
@@ -8879,6 +8946,9 @@ class App extends React.Component<AppProps, AppState> {
             altKey: event.altKey,
             initialBinding: true,
             angleLocked: shouldRotateWithDiscreteAngle(event.nativeEvent),
+            gridSize: event[KEYS.CTRL_OR_CMD]
+              ? null
+              : this.getEffectiveGridSize(),
           },
         );
       }
@@ -8968,7 +9038,8 @@ class App extends React.Component<AppProps, AppState> {
     point: GlobalPoint,
     event: PointerEvent | KeyboardEvent,
     lineId?: string,
-  ) => getLinePointSnappedToOutline(point, this, event, lineId);
+    alignment?: LinearPointAxisSnap,
+  ) => getLinePointSnappedToOutline(point, this, event, lineId, alignment);
 
   public getCurrentItemRoundness(
     elementType:

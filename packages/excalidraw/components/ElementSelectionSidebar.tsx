@@ -65,6 +65,12 @@ export const ElementSelectionSidebar = () => {
   useEffect(() => {
     setCheckedIds(new Set(Object.keys(selectedElementIds)));
   }, [selectedElementIds]);
+  const selectableText = elements.filter(
+    (element) =>
+      isTextElement(element) &&
+      !element.locked &&
+      !app.scene.getContainerElement(element)?.locked,
+  );
   const checkedElements = elements.filter((element) =>
     checkedIds.has(element.id),
   );
@@ -203,13 +209,26 @@ export const ElementSelectionSidebar = () => {
           <span>{t("labels.noElementsToSelect")}</span>
         )}
       </div>
-      <button
-        className="element-selection-sidebar__apply"
-        type="button"
-        onClick={() => selectElements(checkedElements)}
-      >
-        {t("labels.selectCheckedElements")}
-      </button>
+      <div className="element-selection-sidebar__actions">
+        <button
+          className="element-selection-sidebar__apply"
+          type="button"
+          onClick={() => selectElements(checkedElements)}
+        >
+          {t("labels.selectCheckedElements")}
+        </button>
+        <button
+          className="element-selection-sidebar__apply"
+          type="button"
+          disabled={!selectableText.length}
+          onClick={() => {
+            setRegexResult(null);
+            selectElements(selectableText);
+          }}
+        >
+          {t("labels.selectAllText")}
+        </button>
+      </div>
       {!!properties.length && (
         <div className="element-selection-sidebar__properties">
           {properties.map((property) => (

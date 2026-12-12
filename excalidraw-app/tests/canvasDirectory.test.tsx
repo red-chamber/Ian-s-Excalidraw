@@ -1,3 +1,4 @@
+import { KEYS } from "@excalidraw/common";
 import { API } from "@excalidraw/excalidraw/tests/helpers/api";
 import {
   act,
@@ -11,6 +12,186 @@ import {
 import ExcalidrawApp from "../App";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("saves to the open directory file from the button and Ctrl+S while editing text", async () => {
+  const boardName = "Current.excalidraw";
+  const contents = new Map([
+    [boardName, ""],
+    ["Other.excalidraw", ""],
+  ]);
+  let revision = "initial";
+  const write = vi.fn(async (args: Record<string, string>) => {
+    expect(args.name).toBe(boardName);
+    expect(args.expectedRevision).toBe(revision);
+    contents.set(args.name, args.contents);
+    revision = String(write.mock.calls.length);
+    return revision;
+  });
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, string>) => {
+      switch (command) {
+        case "list_directory_canvases":
+          return [...contents.keys()];
+        case "read_directory_canvas":
+          return [contents.get(args!.name), revision];
+        case "write_directory_canvas":
+          return write(args!);
+        default:
+          throw new Error(command);
+      }
+    },
+  );
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+
+  await render(<ExcalidrawApp />);
+  const { app } = window.h;
+  const panel = screen.getByRole("complementary", { name: "Directory" });
+  const directory = within(panel);
+  fireEvent.click(directory.getByRole("button", { name: "Expand directory" }));
+  const button = await directory.findByRole("button", { name: "Save canvas" });
+  expect(button).toBeDisabled();
+  expect(fireEvent.keyDown(panel, { key: "s", [KEYS.CTRL_OR_CMD]: true })).toBe(
+    false,
+  );
+  expect(write).not.toHaveBeenCalled();
+
+  fireEvent.click(directory.getByRole("button", { name: "Current" }));
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(contents.get(boardName)!)).toMatchObject({
+    type: "excalidraw",
+    elements: [],
+  });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(
+    directory.getByRole("button", { name: "Collapse directory" }),
+  );
+
+  const card = API.createElement({
+    type: "rectangle",
+    x: 70,
+    y: 80,
+    width: 200,
+    height: 100,
+  });
+  API.setElements([card]);
+  let labelId: string | undefined;
+  act(() => {
+    const label = app.text.ensureShapeTextBox(card)!;
+    labelId = label.id;
+    app.text.startTextEditing({
+      sceneX: label.x,
+      sceneY: label.y,
+      textElement: label,
+    });
+  });
+  const editor = panel.ownerDocument.querySelector<HTMLTextAreaElement>(
+    "textarea.excalidraw-wysiwyg",
+  )!;
+  fireEvent.input(editor, { target: { value: "现有文件原地保存" } });
+  expect(
+    fireEvent.keyDown(editor, { key: "s", [KEYS.CTRL_OR_CMD]: true }),
+  ).toBe(false);
+  expect(write).toHaveBeenCalledTimes(2);
+  const saved = JSON.parse(contents.get(boardName)!);
+  expect(saved.elements).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: labelId,
+        containerId: card.id,
+        originalText: "现有文件原地保存",
+      }),
+    ]),
+  );
+  expect(app.state.editingTextElement?.id).toBe(labelId);
+  expect(contents.get("Other.excalidraw")).toBe("");
+});
+
+it("opens a newly discovered blank file and writes a regular scene when edited", async () => {
+  const contents = new Map<string, string>();
+  const invoke = vi.fn(
+    async (command: string, args?: Record<string, string>) => {
+      switch (command) {
+        case "list_directory_canvases":
+          return [...contents.keys()];
+        case "read_directory_canvas":
+          return [contents.get(args!.name), "initial"];
+        case "write_directory_canvas":
+          contents.set(args!.name, args!.contents);
+          return "written";
+        default:
+          throw new Error(command);
+      }
+    },
+  );
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+
+  await render(<ExcalidrawApp />);
+  const { app } = window.h;
+  const old = API.createElement({
+    type: "rectangle",
+    x: 20,
+    y: 30,
+    width: 80,
+    height: 50,
+  });
+  API.setElements([old]);
+  const directory = within(
+    screen.getByRole("complementary", { name: "Directory" }),
+  );
+  fireEvent.click(directory.getByRole("button", { name: "Expand directory" }));
+  expect(directory.queryByRole("button", { name: "Blank" })).toBeNull();
+
+  contents.set("Blank.excalidraw", "");
+  contents.set("Broken.excalidraw", "{broken");
+  fireEvent.click(directory.getByRole("button", { name: "Refresh directory" }));
+  fireEvent.click(await directory.findByRole("button", { name: "Blank" }));
+  await waitFor(() => expect(app.state.name).toBe("Blank"));
+  expect(app.scene.getNonDeletedElements()).toHaveLength(0);
+  expect(directory.queryByRole("alert")).toBeNull();
+  expect(contents.get("Blank.excalidraw")).toBe("");
+
+  const added = API.createElement({
+    type: "rectangle",
+    x: 75,
+    y: 40,
+    width: 120,
+    height: 80,
+  });
+  API.setElements([added]);
+  await waitFor(
+    () =>
+      expect(invoke).toHaveBeenCalledWith("write_directory_canvas", {
+        name: "Blank.excalidraw",
+        expectedRevision: "initial",
+        contents: expect.any(String),
+      }),
+    { timeout: 2500 },
+  );
+  expect(JSON.parse(contents.get("Blank.excalidraw")!)).toMatchObject({
+    type: "excalidraw",
+    version: 2,
+    elements: [{ id: added.id }],
+  });
+
+  const expectedError = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    fireEvent.click(directory.getByRole("button", { name: "Broken" }));
+    await waitFor(() =>
+      expect(directory.getByRole("alert")).toHaveTextContent(
+        "Directory operation failed",
+      ),
+    );
+    expect(app.state.name).toBe("Blank");
+    expect(app.scene.getNonDeletedElements().map(({ id }) => id)).toEqual([
+      added.id,
+    ]);
+    expect(contents.get("Broken.excalidraw")).toBe("{broken");
+  } finally {
+    expectedError.mockRestore();
+  }
+});
 
 it("saves to the previous directory file and restores deleted and missing colors on open", async () => {
   const first = API.createElement({

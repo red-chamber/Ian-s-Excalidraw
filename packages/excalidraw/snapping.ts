@@ -15,10 +15,10 @@ import {
   getDraggedElementsBounds,
   getElementAbsoluteCoords,
   getElementBounds,
+  getLinearPointSnapDistance,
+  getNearestOutlineSnapPoint,
   intersectElementWithLineSegment,
-  isFrameLikeElement,
-  isShapeTextContainer,
-  isStickyNoteElement,
+  isBindableElement,
 } from "@excalidraw/element";
 import { isBoundToContainer } from "@excalidraw/element";
 
@@ -32,7 +32,10 @@ import {
 import type { InclusiveRange } from "@excalidraw/math";
 
 import type { Bounds } from "@excalidraw/common";
-import type { MaybeTransformHandleType } from "@excalidraw/element";
+import type {
+  LinearPointAxisSnap,
+  MaybeTransformHandleType,
+} from "@excalidraw/element";
 import type {
   ElementsMap,
   ExcalidrawElement,
@@ -61,31 +64,92 @@ export const getLinePointSnappedToOutline = (
   app: AppClassProperties,
   event: KeyboardModifiersObject,
   lineId?: string,
+  alignment?: LinearPointAxisSnap,
 ): GlobalPoint | null => {
-  if (
-    !app.state.objectsSnapModeEnabled ||
-    !isSnappingEnabled({ app, event, selectedElements: [] })
-  ) {
+  const objectSnap =
+    app.state.objectsSnapModeEnabled &&
+    isSnappingEnabled({ app, event, selectedElements: [] });
+  if (!objectSnap && !(isGridSnapEnabled(app) && !event[KEYS.CTRL_OR_CMD])) {
     return null;
   }
   const elementsMap = app.scene.getNonDeletedElementsMap();
   const reach = getSnapDistance(app.state.zoom.value);
+  const landmarkReach = getLinearPointSnapDistance(app.state.zoom);
   let nearest = reach * reach;
   let result: GlobalPoint | null = null;
+  let landmark: GlobalPoint | undefined;
+  let landmarkDistance = landmarkReach * landmarkReach;
+  let alignedLandmark: GlobalPoint | undefined;
+  let alignedLandmarkDistance = landmarkDistance;
+  let alignedOutline: GlobalPoint | undefined;
+  let alignedOutlineDistance = landmarkDistance;
   for (const element of elementsMap.values()) {
-    if (
-      element.id === lineId ||
-      !(
-        isShapeTextContainer(element) ||
-        isFrameLikeElement(element) ||
-        isStickyNoteElement(element)
-      )
-    ) {
+    if (element.id === lineId || !isBindableElement(element)) {
       continue;
     }
     const [x, y] = point;
     const [left, top, right, bottom] = getElementBounds(element, elementsMap);
     if (
+      x < left - landmarkReach ||
+      x > right + landmarkReach ||
+      y < top - landmarkReach ||
+      y > bottom + landmarkReach
+    ) {
+      continue;
+    }
+    const anchor = getNearestOutlineSnapPoint(
+      point,
+      element,
+      elementsMap,
+      landmarkReach,
+      alignment,
+    );
+    if (anchor) {
+      const distance = pointDistanceSq(point, anchor);
+      if (alignment && distance <= alignedLandmarkDistance) {
+        alignedLandmark = anchor;
+        alignedLandmarkDistance = distance;
+      }
+    }
+    const closest =
+      alignment && !anchor
+        ? getNearestOutlineSnapPoint(point, element, elementsMap, landmarkReach)
+        : anchor;
+    if (closest) {
+      const distance = pointDistanceSq(point, closest);
+      if (distance <= landmarkDistance) {
+        landmark = closest;
+        landmarkDistance = distance;
+      }
+    }
+
+    if (!objectSnap) {
+      continue;
+    }
+
+    if (alignment && alignment.snapX !== alignment.snapY) {
+      const [ax, ay] = alignment.point;
+      const dx = alignment.snapY ? landmarkReach : 0;
+      const dy = alignment.snapX ? landmarkReach : 0;
+      const segment = lineSegment<GlobalPoint>(
+        pointFrom(ax - dx, ay - dy),
+        pointFrom(ax + dx, ay + dy),
+      );
+      for (const hit of intersectElementWithLineSegment(
+        element,
+        elementsMap,
+        segment,
+      )) {
+        const distance = pointDistanceSq(point, hit);
+        if (distance <= alignedOutlineDistance) {
+          alignedOutline = hit;
+          alignedOutlineDistance = distance;
+        }
+      }
+    }
+    if (
+      alignment ||
+      landmark ||
       x < left - reach ||
       x > right + reach ||
       y < top - reach ||
@@ -116,7 +180,9 @@ export const getLinePointSnappedToOutline = (
       }
     }
   }
-  return result;
+  return (
+    alignedLandmark ?? alignedOutline ?? landmark ?? alignment?.point ?? result
+  );
 };
 
 type Vector2D = {

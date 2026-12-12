@@ -2,7 +2,12 @@ import { getFontString } from "@excalidraw/common";
 import { clamp } from "@excalidraw/math";
 
 import { wrapText } from "./textWrapping";
-import { measureTextElementRuns } from "./textMeasurements";
+import {
+  getLineHeightInPx,
+  getLineWidth,
+  measureTextElementRuns,
+  normalizeText,
+} from "./textMeasurements";
 
 import type { RenderEnvironment } from "./renderEnvironment";
 import type {
@@ -19,22 +24,30 @@ export type ShapeTextBox = Readonly<{
   height: number;
 }>;
 
-export const isShapeTextContainer = (
-  element: ExcalidrawElement | null | undefined,
-): element is ExcalidrawGenericElement =>
+export const isShapeTextContainer = <T extends ExcalidrawElement>(
+  element: T | null | undefined,
+): element is T & ExcalidrawGenericElement =>
   element?.type === "rectangle" ||
   element?.type === "diamond" ||
   (element?.type === "ellipse" && !element.arc);
 
+const getCenteredTextBoundsFactor = (container: ExcalidrawElement) =>
+  container.type === "ellipse"
+    ? Math.SQRT1_2
+    : container.type === "diamond"
+    ? 0.5
+    : 1;
+
+const centerTextBox = (width: number, height: number): ShapeTextBox => ({
+  x: (1 - width) / 2,
+  y: (1 - height) / 2,
+  width,
+  height,
+});
+
 export const fitShapeTextBox = (container: ExcalidrawElement): ShapeTextBox => {
-  const size =
-    0.9 *
-    (container.type === "ellipse"
-      ? Math.SQRT1_2
-      : container.type === "diamond"
-      ? 0.5
-      : 1);
-  return { x: (1 - size) / 2, y: (1 - size) / 2, width: size, height: size };
+  const size = 0.9 * getCenteredTextBoundsFactor(container);
+  return centerTextBox(size, size);
 };
 
 export const isShapeTextBoxInside = (
@@ -100,6 +113,139 @@ export const getShapeTextLayout = (
     text:
       styled?.text ??
       wrapText(originalText, getFontString(element), width, renderEnvironment),
+  };
+};
+
+export const fitShapeToText = (
+  container: ExcalidrawGenericElement,
+  label: ExcalidrawTextElement,
+  renderEnvironment?: RenderEnvironment,
+) => {
+  if (
+    !label.originalText.trim() ||
+    container.width <= 0 ||
+    container.height <= 0
+  ) {
+    return null;
+  }
+
+  const font = getFontString(label);
+  const lineHeight = getLineHeightInPx(label.fontSize, label.lineHeight);
+  const source = normalizeText(label.originalText);
+  const measure = (width: number) => {
+    const styled = measureTextElementRuns(label, width, renderEnvironment);
+    if (styled) {
+      return styled;
+    }
+    const text = Number.isFinite(width)
+      ? wrapText(source, font, width, renderEnvironment)
+      : source;
+    const lines = text.split("\n").map((line) => ({
+      width: getLineWidth(line, font, renderEnvironment),
+      height: lineHeight,
+      runs: [],
+    }));
+    return {
+      text,
+      lines,
+      width: lines.reduce((max, line) => Math.max(max, line.width), 0),
+      height: lines.length * lineHeight,
+    };
+  };
+
+  const intrinsic = measure(Infinity);
+  const textArea = intrinsic.lines.reduce(
+    (area, line) => area + line.width * line.height,
+    0,
+  );
+  const widestFormula = intrinsic.lines.reduce(
+    (max, line) =>
+      line.runs.reduce(
+        (max, run) => (run.type === "math" ? Math.max(max, run.width) : max),
+        max,
+      ),
+    0,
+  );
+  const factor = getCenteredTextBoundsFactor(container);
+  const availableWidth = container.width * factor;
+  const availableHeight = container.height * factor;
+  const areaScale = Math.sqrt(1.3);
+  const shortestSide = Math.min(availableWidth, availableHeight);
+  // Reserve the same inset on each side of the usable rectangle. On a
+  // diamond or ellipse that rectangle is inscribed in the shape.
+  const textWidth =
+    availableWidth + (availableWidth - shortestSide) * (areaScale - 1);
+  const textHeight =
+    availableHeight + (availableHeight - shortestSide) * (areaScale - 1);
+  const tolerance = 1e-5;
+  const fits = (
+    layout: ReturnType<typeof measure>,
+    width: number,
+    height: number,
+  ) => layout.width <= width + tolerance && layout.height <= height + tolerance;
+
+  const fitsAtScale = (scale: number) =>
+    fits(
+      measure(availableWidth * scale),
+      availableWidth * scale,
+      availableHeight * scale,
+    ) &&
+    fits(measure(textWidth * scale), textWidth * scale, textHeight * scale);
+
+  // Area gives a lower bound. Reflow at the original aspect ratio to account
+  // for blank lines, wrapping, and the width of unbreakable formula runs.
+  let minimum = Math.max(
+    Math.sqrt(textArea / (availableWidth * availableHeight)),
+    Math.max(1, widestFormula) / availableWidth,
+    1 / availableHeight,
+  );
+  let estimate = Math.max(
+    minimum,
+    intrinsic.width / availableWidth,
+    intrinsic.height / availableHeight,
+  );
+  if (fitsAtScale(minimum)) {
+    estimate = minimum;
+  } else {
+    for (let i = 0; i < 16; i++) {
+      const candidate = Math.sqrt(minimum * estimate);
+      if (fitsAtScale(candidate)) {
+        estimate = candidate;
+      } else {
+        minimum = candidate;
+      }
+    }
+  }
+
+  const scale = estimate * areaScale;
+  const width = container.width * scale;
+  const height = container.height * scale;
+  const box = centerTextBox(
+    (textWidth * estimate) / width,
+    (textHeight * estimate) / height,
+  );
+
+  // Resize with the rotated top-left corner as the fixed point.
+  const halfWidthChange = (width - container.width) / 2;
+  const halfHeightChange = (height - container.height) / 2;
+  const cos = Math.cos(container.angle);
+  const sin = Math.sin(container.angle);
+  const card = {
+    width,
+    height,
+    x: container.x + (cos - 1) * halfWidthChange - sin * halfHeightChange,
+    y: container.y + sin * halfWidthChange + (cos - 1) * halfHeightChange,
+  };
+
+  const textGeometry = getShapeTextGeometry({ ...container, ...card }, box);
+  return {
+    card,
+    text: {
+      ...textGeometry,
+      shapeTextBox: box,
+      autoResize: false,
+      text: measure(textGeometry.width).text,
+    },
   };
 };
 

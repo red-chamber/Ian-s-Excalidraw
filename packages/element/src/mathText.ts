@@ -57,6 +57,7 @@ export type MathTextRun =
 export type MathTextLine = {
   runs: MathTextRun[];
   width: number;
+  height: number;
   baseline: number;
   display: boolean;
 };
@@ -137,9 +138,16 @@ export const layoutMathText = (
       }
     }
     const padding = display ? fontSize * 0.25 : 0;
-    lines.push({ runs, width, baseline: height + padding + ascent, display });
+    const lineBoxHeight = ascent + descent + 2 * padding;
+    lines.push({
+      runs,
+      width,
+      height: lineBoxHeight,
+      baseline: height + padding + ascent,
+      display,
+    });
     wrapped.push(rawParts.join(""));
-    height += ascent + descent + 2 * padding;
+    height += lineBoxHeight;
     runs = [];
     rawParts = [];
     display = false;

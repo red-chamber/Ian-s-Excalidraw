@@ -1,12 +1,18 @@
 import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
+import { CaptureUpdateAction } from "@excalidraw/history";
 import {
+  getBoundTextElement,
   isNonDeletedElement,
   isTextElement,
   loadMathText,
 } from "@excalidraw/element";
 
-import { restoreElements } from "../data/restore";
+import {
+  clearAppStateForLocalStorage,
+  cleanAppStateForExport,
+} from "../appState";
+import { restoreAppState, restoreElements } from "../data/restore";
 import { Excalidraw } from "../index";
 import { exportScene } from "../scene/export";
 
@@ -152,6 +158,30 @@ it("formats a selection from the custom text menu and exports the styles after r
   expect(clip.querySelector('text[fill="#000000"]')).toHaveTextContent("正文");
   expect(clip.querySelector("path")).not.toBeNull();
 
+  const saved = clearAppStateForLocalStorage(app.state);
+  expect(restoreAppState(saved, null)).toMatchObject({
+    currentItemShapeTextColor: style.color,
+    currentItemFontSize: 32,
+  });
+  expect(cleanAppStateForExport(app.state)).not.toHaveProperty(
+    "currentItemShapeTextColor",
+  );
+  const next = API.createElement({
+    type: "rectangle",
+    x: 80,
+    y: 240,
+    width: 300,
+    height: 150,
+  });
+  API.setElements([...app.scene.getElementsIncludingDeleted(), next]);
+  act(() => app.text.ensureShapeTextBox(next));
+  expect(
+    getBoundTextElement(next, app.scene.getNonDeletedElementsMap()),
+  ).toMatchObject({
+    strokeColor: style.color,
+    fontSize: 32,
+  });
+
   const palette = app.state.colorLibrary!;
   const svgWithoutSwatch = await exportScene({
     type: "svg",
@@ -237,4 +267,98 @@ it("replaces the native textarea menu even before the formatted editor has loade
   await act(async () => outside.focus());
   expect(panel).not.toBeInTheDocument();
   expect(app.state.editingTextElement).toBeNull();
+});
+
+it("keeps one card text editor through viewport changes and removes both editing layers when the edit is cleared", async () => {
+  await loadMathText();
+  await render(<Excalidraw UIOptions={{ shapeTextOnly: true }} />);
+  const { app } = window.h;
+  const card = API.createElement({
+    type: "rectangle",
+    x: 80,
+    y: 120,
+    width: 320,
+    height: 120,
+  });
+  API.setElements([card]);
+  const mouse = new Pointer("mouse");
+  mouse.doubleClickAt(180, 160);
+  const textarea = await getTextEditor();
+  const source = "正文 $x^2$";
+  updateTextEditor(textarea, source);
+  const content = await screen.findByRole("textbox", {
+    name: "Text with LaTeX formulas",
+  });
+  const overlay = content.closest<HTMLElement>(".excalidraw-math-editor")!;
+  const label = app.scene.getNonDeletedElements().find(isTextElement)!;
+  const transform = overlay.style.transform;
+
+  act(() => {
+    app.syncActionResult({
+      appState: { scrollX: app.state.scrollX + 100 },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  });
+  expect(app.state.editingTextElement?.id).toBe(label.id);
+  expect(overlay.style.transform).not.toBe(transform);
+  expect(overlay.style.transform).toBe(textarea.style.transform);
+  expect(textarea.style.visibility).toBe("hidden");
+
+  await act(async () => {
+    app.updateScene({ appState: { editingTextElement: null } });
+  });
+  expect(overlay).not.toBeInTheDocument();
+  expect(textarea).not.toBeInTheDocument();
+  expect(app.scene.getNonDeletedElements()).toHaveLength(2);
+  expect(app.scene.getNonDeletedElement(label.id)).toMatchObject({
+    originalText: source,
+    containerId: card.id,
+  });
+});
+
+it("reuses the editor for repeat requests and closes it before opening another card's text", async () => {
+  await render(<Excalidraw UIOptions={{ shapeTextOnly: true }} />);
+  const { app } = window.h;
+  const first = API.createElement({
+    type: "rectangle",
+    x: 80,
+    y: 100,
+    width: 240,
+    height: 100,
+  });
+  const second = API.createElement({
+    type: "rectangle",
+    x: 80,
+    y: 280,
+    width: 240,
+    height: 100,
+  });
+  API.setElements([first, second]);
+  const edit = (card: typeof first) => {
+    const label = app.text.ensureShapeTextBox(card)!;
+    app.text.startTextEditing({
+      sceneX: label.x,
+      sceneY: label.y,
+      textElement: label,
+    });
+  };
+
+  act(() => edit(first));
+  const firstEditor = await getTextEditor();
+  updateTextEditor(firstEditor, "第一张卡片");
+  act(() => edit(first));
+  expect(await getTextEditor()).toBe(firstEditor);
+  expect(firstEditor.parentElement?.querySelectorAll("textarea")).toHaveLength(
+    1,
+  );
+
+  act(() => edit(second));
+  const secondEditor = await getTextEditor();
+  expect(firstEditor).not.toBeInTheDocument();
+  expect(secondEditor).not.toBe(firstEditor);
+  expect(secondEditor).toHaveValue("");
+  expect(app.state.editingTextElement?.containerId).toBe(second.id);
+  expect(
+    getBoundTextElement(first, app.scene.getNonDeletedElementsMap()),
+  ).toMatchObject({ originalText: "第一张卡片" });
 });

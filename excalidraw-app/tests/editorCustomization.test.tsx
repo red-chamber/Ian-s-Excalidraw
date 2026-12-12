@@ -38,7 +38,7 @@ it("zooms with plain and Ctrl-modified wheel input by default", async () => {
   expect(app.state.scrollY).toBeLessThan(beforeTrackpadScroll.scrollY);
 });
 
-it("removes the requested editor entries while keeping search and file export", async () => {
+it("removes the requested editor entries while keeping file export", async () => {
   await render(<ExcalidrawApp />);
   const { app } = window.h;
 
@@ -56,7 +56,7 @@ it("removes the requested editor entries while keeping search and file export", 
   fireEvent.click(screen.getByTestId("main-menu-trigger"));
   expect(screen.queryByTestId("help-menu-item")).toBeNull();
   expect(screen.queryByTestId("collab-button")).toBeNull();
-  expect(screen.getByTestId("search-menu-button")).toBeInTheDocument();
+  expect(screen.queryByTestId("search-menu-button")).toBeNull();
   expect(screen.getByTestId("load-button")).toBeInTheDocument();
   expect(screen.getByTestId("json-export-button")).toBeInTheDocument();
 });

@@ -300,6 +300,88 @@ it("shows element IDs and applies a common property to exactly the cards selecte
   });
 });
 
+it("selects all editable text and applies formatting to locally styled letters", async () => {
+  const { container } = await render(
+    <Excalidraw UIOptions={{ shapeTextOnly: true, libraryColorsOnly: true }} />,
+  );
+  const { app } = window.h;
+  const cards = [0, 1, 2].map((index) =>
+    API.createElement({ type: "rectangle", x: 50 + index * 150, y: 50 }),
+  );
+  API.setElements(cards);
+  act(() => {
+    cards.forEach((card) => app.text.ensureShapeTextBox(card));
+  });
+  const [first, second, locked] = app.scene
+    .getNonDeletedElements()
+    .filter(isTextElement);
+  act(() => {
+    app.scene.mutateElement(first, {
+      fontSize: 20,
+      originalText: "Mixed styles",
+      textStyles: [
+        { from: 0, to: 5, fontSize: 34, bold: true, color: "#1971c2" },
+      ],
+    });
+    app.scene.mutateElement(second, {
+      fontSize: 20,
+      originalText: "Small and italic",
+      textStyles: [{ from: 0, to: 5, fontSize: 12, italic: true }],
+    });
+    app.scene.mutateElement(cards[2], { locked: true });
+    app.scene.mutateElement(locked, {
+      fontSize: 20,
+      originalText: "Locked",
+      textStyles: [{ from: 0, to: 6, fontSize: 36 }],
+    });
+  });
+  API.setSelectedElements([cards[0]]);
+  fireEvent.click(screen.getByRole("button", { name: "Multi-select mode" }));
+  const panel = within(
+    container.querySelector<HTMLElement>(".element-selection-sidebar")!,
+  );
+  fireEvent.click(panel.getByRole("button", { name: "Select all text" }));
+  expect(app.state.selectedElementIds).toEqual({
+    [first.id]: true,
+    [second.id]: true,
+  });
+
+  const fontSize = panel.getByRole("spinbutton", { name: "Font size (px)" });
+  expect(fontSize).toHaveDisplayValue("");
+  fireEvent.change(fontSize, { target: { value: "20" } });
+  fireEvent.blur(fontSize);
+  const read = (id: string) => app.scene.getNonDeletedElement(id);
+  expect(read(first.id)).toMatchObject({
+    fontSize: 20,
+    textStyles: [{ from: 0, to: 5, bold: true, color: "#1971c2" }],
+  });
+  expect(read(second.id)).toMatchObject({
+    fontSize: 20,
+    textStyles: [{ from: 0, to: 5, italic: true }],
+  });
+  expect(read(first.id)).not.toHaveProperty("textStyles.0.fontSize");
+  expect(read(second.id)).not.toHaveProperty("textStyles.0.fontSize");
+  expect(panel.getByRole("spinbutton", { name: "Font size (px)" })).toHaveValue(
+    20,
+  );
+
+  const colors = panel.getByRole("group", { name: "Text color" });
+  fireEvent.click(within(colors).getByRole("button", { name: "#FFFFFF" }));
+  expect(read(first.id)).toMatchObject({
+    strokeColor: "#ffffff",
+    textStyles: [{ from: 0, to: 5, bold: true }],
+  });
+  expect(read(first.id)).not.toHaveProperty("textStyles.0.color");
+  expect(read(second.id)).toMatchObject({
+    strokeColor: "#ffffff",
+    textStyles: [{ from: 0, to: 5, italic: true }],
+  });
+  expect(read(locked.id)).toMatchObject({
+    textStyles: [{ from: 0, to: 6, fontSize: 36 }],
+  });
+  expect(read(cards[0].id)?.strokeColor).toBe("#000000");
+});
+
 it("selects regex matches by display ID or source text and keeps the selection on invalid or empty results", async () => {
   const { container } = await render(
     <Excalidraw UIOptions={{ shapeTextOnly: true }} />,

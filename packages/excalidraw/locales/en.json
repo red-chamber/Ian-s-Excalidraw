@@ -10,7 +10,7 @@
     "strokeOpacity": "Stroke opacity",
     "clearShapeText": "Clear text",
     "editShapeText": "Edit text",
-    "fitShapeText": "Center and fit text box (90%)",
+    "autoFitCardToText": "Fit card to text",
     "copyAndExport": "Copy and export",
     "objectStyle": "Appearance",
     "textFormat": "Text formatting",
@@ -23,6 +23,7 @@
     "colorLibrary": "Colors",
     "multiSelectMode": "Multi-select mode",
     "selectCheckedElements": "Select",
+    "selectAllText": "Select all text",
     "noElementsToSelect": "No elements",
     "selectByRegex": "Find by regex",
     "regexSelectionScope": "Search in",
@@ -284,6 +285,25 @@
       "noResults": "No matching items found...",
       "clearSearch": "Clear search"
     }
+  },
+  "textSearch": {
+    "title": "Find and replace",
+    "find": "Find",
+    "regex": "JavaScript regular expression",
+    "flags": "Flags",
+    "replacement": "Replace with",
+    "previous": "Previous",
+    "next": "Next",
+    "replace": "Replace",
+    "replaceAll": "Replace all",
+    "scope": "Text boxes selected: {{count}}",
+    "position": "Match {{current}} of {{count}}",
+    "replaced": "Replacements: {{count}}",
+    "none": "No matches",
+    "searching": "Searching…",
+    "invalid": "Invalid regular expression: {{message}}",
+    "searchFailed": "Search could not finish. Try a simpler expression.",
+    "changed": "The text changed. Search again before replacing."
   },
   "search": {
     "title": "Find on canvas",

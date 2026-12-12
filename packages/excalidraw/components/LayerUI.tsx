@@ -73,6 +73,7 @@ import { Stats } from "./Stats";
 import ElementLinkDialog from "./ElementLinkDialog";
 import { ErrorDialog } from "./ErrorDialog";
 import { FormulaDialog } from "./FormulaDialog";
+import { TextFindReplaceDialog } from "./TextFindReplaceDialog";
 import { EyeDropper, activeEyeDropperAtom } from "./EyeDropper";
 import { HelpButton } from "./HelpButton";
 import { FloatingStatusStack } from "./regions/FloatingStatusStack";
@@ -858,6 +859,9 @@ const LayerUI = ({
       {appState.openDialog?.name === "ttd" && <TTDDialog __fallback />}
       {appState.openDialog?.name === "editFormula" && (
         <FormulaDialog elementId={appState.openDialog.elementId} />
+      )}
+      {appState.openDialog?.name === "findReplaceText" && (
+        <TextFindReplaceDialog elementIds={appState.openDialog.elementIds} />
       )}
       {appState.openDialog?.name === "customizeToolbar" && (
         <ToolbarCustomizationDialog />

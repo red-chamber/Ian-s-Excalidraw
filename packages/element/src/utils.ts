@@ -7,6 +7,7 @@ import {
 } from "@excalidraw/common";
 
 import {
+  PRECISION,
   bezierEquation,
   clamp,
   curve,
@@ -51,10 +52,7 @@ import {
 } from "./typeChecks";
 import { getBindingGap, maxBindingDistance_simple } from "./binding";
 
-import {
-  getGlobalFixedPointForBindableElement,
-  normalizeFixedPoint,
-} from "./binding";
+import { getGlobalFixedPointForBindableElement } from "./binding";
 import { getStickyNoteCornerRadius } from "./stickyNote";
 
 import type {
@@ -923,6 +921,111 @@ export const getAllMidpoints = (
   );
 };
 
+export const getLinearPointSnapDistance = (zoom: ElementsState["zoom"]) =>
+  18 / zoom.value;
+
+export const getNearestOutlineSnapPoint = (
+  point: GlobalPoint,
+  element: ExcalidrawBindableElement,
+  elementsMap: ElementsMap,
+  reach: number,
+  alignment?: LinearPointAxisSnap,
+): GlobalPoint | undefined => {
+  const points = getAllMidpoints(element, elementsMap);
+  const center = elementCenterPoint(element, elementsMap);
+  if (element.type === "diamond") {
+    const [sides] = deconstructDiamondElement(element);
+    for (const [a, b] of sides) {
+      points.push(
+        pointRotateRads(
+          pointFrom<GlobalPoint>((a[0] + b[0]) / 2, (a[1] + b[1]) / 2),
+          center,
+          element.angle,
+        ),
+      );
+    }
+  } else if (element.type !== "ellipse") {
+    const radius =
+      element.type === "stickynote"
+        ? getStickyNoteCornerRadius(element)
+        : getCornerRadius(Math.min(element.width, element.height), element);
+    const { x, y, width, height } = element;
+    const corners = radius
+      ? deconstructRectanguloidElement(element)[1].map((corner) =>
+          bezierEquation(corner, 0.5),
+        )
+      : [
+          pointFrom<GlobalPoint>(x, y),
+          pointFrom<GlobalPoint>(x + width, y),
+          pointFrom<GlobalPoint>(x + width, y + height),
+          pointFrom<GlobalPoint>(x, y + height),
+        ];
+    for (const corner of corners) {
+      points.push(pointRotateRads(corner, center, element.angle));
+    }
+  }
+
+  let nearest: GlobalPoint | undefined;
+  let distance = reach * reach;
+  for (const candidate of points) {
+    if (
+      (alignment?.snapX &&
+        Math.abs(candidate[0] - alignment.point[0]) > PRECISION) ||
+      (alignment?.snapY &&
+        Math.abs(candidate[1] - alignment.point[1]) > PRECISION)
+    ) {
+      continue;
+    }
+    const squared = pointDistanceSq(point, candidate);
+    if (squared <= distance) {
+      nearest = candidate;
+      distance = squared;
+    }
+  }
+  return nearest;
+};
+
+export type LinearPointAxisSnap = {
+  point: GlobalPoint;
+  snapX: boolean;
+  snapY: boolean;
+};
+
+export const getLinearPointAxisSnap = (
+  point: GlobalPoint,
+  neighbors: readonly GlobalPoint[],
+  zoom: ElementsState["zoom"],
+): LinearPointAxisSnap | undefined => {
+  const tolerance = 8 / zoom.value;
+  let x: number | undefined;
+  let y: number | undefined;
+  for (const neighbor of neighbors) {
+    const dx = Math.abs(point[0] - neighbor[0]);
+    const dy = Math.abs(point[1] - neighbor[1]);
+    if (
+      dy > 0 &&
+      dx <= Math.min(tolerance, dy / 4) &&
+      (x === undefined || dx < Math.abs(point[0] - x))
+    ) {
+      x = neighbor[0];
+    }
+    if (
+      dx > 0 &&
+      dy <= Math.min(tolerance, dx / 4) &&
+      (y === undefined || dy < Math.abs(point[1] - y))
+    ) {
+      y = neighbor[1];
+    }
+  }
+  if (x !== undefined || y !== undefined) {
+    return {
+      point: pointFrom<GlobalPoint>(x ?? point[0], y ?? point[1]),
+      snapX: x !== undefined,
+      snapY: y !== undefined,
+    };
+  }
+};
+
 export const getElbowArrowSnapMidPoint = (
   point: GlobalPoint,
   element: ExcalidrawBindableElement,
@@ -1023,9 +1126,10 @@ export const projectFixedPointOntoDiagonal = (
       otherBinding &&
       otherBindable &&
       getGlobalFixedPointForBindableElement(
-        normalizeFixedPoint(otherBinding.fixedPoint),
+        otherBinding.fixedPoint,
         otherBindable,
         elementsMap,
+        !arrow.elbowed && otherBinding.snapToEdge,
       );
     if (otherFocusPoint) {
       a = otherFocusPoint;

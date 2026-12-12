@@ -2,10 +2,12 @@ import {
   COLOR_PALETTE,
   DEFAULT_STICKY_NOTE_BG,
   FRAME_STYLE,
+  applyDarkModeFilter,
   colorToHex,
+  isColorDark,
 } from "@excalidraw/common";
 
-import { hasTextInk, isTextElement } from "@excalidraw/element";
+import { hasFixedTextInk, isTextElement } from "@excalidraw/element";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
 
@@ -153,26 +155,45 @@ export const canUseLibraryColor = (
   value === "transparent" ||
   resolveLibraryColor(library, value) !== "transparent";
 
-export const getFixedFrameTitleStyle = (element: ExcalidrawElement) => {
+export const getDefaultShapeTextColor = (
+  library: ColorLibrary | null,
+  value: unknown,
+) => {
+  const color = typeof value === "string" && normalizeLibraryColor(value);
+  return color && canUseLibraryColor(library, color) ? color : LIBRARY_BLACK;
+};
+
+export const getFrameTitleStyle = (
+  element: ExcalidrawElement,
+  linked?: { colorLibrary: ColorLibrary | null; dark: boolean },
+) => {
   const style = element.customData?.frameTitleStyle;
-  if (element.type !== "frame" || !style) {
+  if (element.type !== "frame" || (!style && !linked)) {
     return null;
   }
+  const backgroundColor = linked
+    ? applyDarkModeFilter(
+        resolveLibraryColor(linked.colorLibrary, element.strokeColor),
+        linked.dark && element.customData?.preserveColors !== true,
+      )
+    : typeof style?.backgroundColor === "string"
+    ? normalizeLibraryColor(style.backgroundColor)
+    : null;
   return {
     fontSize:
-      typeof style.fontSize === "number" &&
+      typeof style?.fontSize === "number" &&
       style.fontSize >= 1 &&
       style.fontSize <= 100
         ? style.fontSize
         : FRAME_STYLE.nameFontSize,
-    color:
-      typeof style.color === "string"
-        ? normalizeLibraryColor(style.color)
-        : null,
-    backgroundColor:
-      typeof style.backgroundColor === "string"
-        ? normalizeLibraryColor(style.backgroundColor)
-        : null,
+    color: linked
+      ? LIBRARY_BLACK
+      : typeof style?.color === "string"
+      ? normalizeLibraryColor(style.color)
+      : null,
+    backgroundColor,
+    outlineWidth:
+      linked && backgroundColor && isColorDark(backgroundColor, 90) ? 1.5 : 0,
     paddingX: 8,
     paddingY: 4,
     borderRadius: 4,
@@ -199,10 +220,9 @@ export const getElementWithLibraryColors = <T extends ExcalidrawElement>(
   ) {
     return cached.element as T;
   }
-  const strokeColor =
-    hasTextInk(element.type) && element.customData?.preserveColors !== true
-      ? LIBRARY_BLACK
-      : resolveLibraryColor(library, element.strokeColor);
+  const strokeColor = hasFixedTextInk(element)
+    ? LIBRARY_BLACK
+    : resolveLibraryColor(library, element.strokeColor);
   const backgroundColor = resolveLibraryColor(library, element.backgroundColor);
   const styles = isTextElement(element) ? element.textStyles : undefined;
   const colorChanged = styles?.some(
@@ -237,7 +257,7 @@ export const importLibraryColors = (
   library: ColorLibrary,
   elements: readonly ExcalidrawElement[],
   otherColors: readonly string[] = [],
-  { reviveRemoved = false } = {},
+  { reviveRemoved = false, legacyFrameTitleColors = true } = {},
 ): ColorLibrary => {
   const seen = new Set(library.colors);
   if (!reviveRemoved) {
@@ -254,14 +274,13 @@ export const importLibraryColors = (
   otherColors.forEach(add);
   for (const element of elements) {
     if (!element.isDeleted) {
-      if (
-        !hasTextInk(element.type) ||
-        element.customData?.preserveColors === true
-      ) {
+      if (!hasFixedTextInk(element)) {
         add(element.strokeColor);
       }
       add(element.backgroundColor);
-      const titleStyle = getFixedFrameTitleStyle(element);
+      const titleStyle = legacyFrameTitleColors
+        ? getFrameTitleStyle(element)
+        : null;
       if (titleStyle?.backgroundColor) {
         add(titleStyle.backgroundColor);
       }

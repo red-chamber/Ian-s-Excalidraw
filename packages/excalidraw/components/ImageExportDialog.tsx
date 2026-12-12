@@ -111,6 +111,7 @@ const ImageExportModal = ({
   );
 
   const app = useApp();
+  const frameTitleFontFamily = app?.frameTitleFontFamily;
   const deviceExportScale = useDeviceExportScale(app?.ownerWindow);
 
   const [projectName, setProjectName] = useState(name);
@@ -167,11 +168,15 @@ const ImageExportModal = ({
         : { name: false, outline: false, clip: false },
       theme: exportWithDarkMode ? THEME.DARK : THEME.LIGHT,
       renderEnvironment: app?.renderEnvironment,
+      colorLibrary: appStateSnapshot.colorLibrary,
+      frameTitleFontFamily,
     });
   }, [
     exportedElements,
     exportingFrame,
     appStateSnapshot.frameRendering,
+    appStateSnapshot.colorLibrary,
+    frameTitleFontFamily,
     exportWithDarkMode,
     app?.renderEnvironment,
   ]);
@@ -218,6 +223,7 @@ const ImageExportModal = ({
         padding: DEFAULT_EXPORT_PADDING,
         maxWidthOrHeight: Math.max(maxWidth, maxHeight),
         exportingFrame,
+        frameTitleFontFamily,
         fontResolvers,
         environment: app?.renderEnvironment,
       },
@@ -267,6 +273,7 @@ const ImageExportModal = ({
     exportingFrame,
     exportWithBackground,
     exportWithDarkMode,
+    frameTitleFontFamily,
     fontResolvers,
     app?.renderEnvironment,
   ]);

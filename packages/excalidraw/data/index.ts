@@ -22,6 +22,7 @@ import type {
   NonDeletedExcalidrawElement,
 } from "@excalidraw/element/types";
 import type { RenderEnvironment } from "@excalidraw/element";
+import type { FontFamily } from "@excalidraw/common";
 
 import {
   copyBlobToClipboardAsPng,
@@ -113,6 +114,7 @@ export const exportCanvas = async (
     exportingFrame = null,
     renderEnvironment,
     fontResolvers,
+    frameTitleFontFamily,
   }: {
     exportPadding?: number;
     /** filename, if applicable */
@@ -121,6 +123,7 @@ export const exportCanvas = async (
     exportingFrame: NonDeleted<ExcalidrawFrameLikeElement> | null;
     renderEnvironment?: RenderEnvironment;
     fontResolvers?: FontResolvers;
+    frameTitleFontFamily?: FontFamily;
   },
 ) => {
   if (elements.length === 0) {
@@ -129,6 +132,7 @@ export const exportCanvas = async (
 
   const config = {
     ...getExportConfigFromAppState(appState),
+    frameTitleFontFamily,
     padding: exportPadding,
     exportingFrame,
     fontResolvers,

@@ -221,7 +221,6 @@ export const mountMathTextEditor = (
     onKeyDown: (event: KeyboardEvent) => void;
     onContextMenu: (event: MouseEvent) => void;
     colorForDisplay: (color: string) => string;
-    focusOnMount: boolean;
   },
 ) => {
   const doc = anchor.ownerDocument;
@@ -234,7 +233,6 @@ export const mountMathTextEditor = (
     }
     event.stopPropagation();
   };
-  anchor.after(parent);
   let synchronizing = false;
   let destroyed = false;
   const initialSelection =
@@ -244,7 +242,6 @@ export const mountMathTextEditor = (
   const view = new EditorView({
     doc: anchor.value,
     selection: initialSelection,
-    parent,
     root: doc,
     extensions: [
       formulaSpans,
@@ -318,13 +315,12 @@ export const mountMathTextEditor = (
       parent.style.overflow = "visible";
     }
   };
+  parent.append(view.dom);
   syncStyle();
+  anchor.after(parent);
   anchor.style.visibility = "hidden";
   anchor.style.pointerEvents = "none";
   const focus = () => view.contentDOM.focus({ preventScroll: true });
-  if (options.focusOnMount) {
-    focus();
-  }
 
   return {
     contains: (target: Node | null) => parent.contains(target),

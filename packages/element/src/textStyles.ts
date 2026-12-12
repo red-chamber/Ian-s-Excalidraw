@@ -74,6 +74,50 @@ export const applyTextStyle = (
   return next;
 };
 
+/** Move unaffected styles with their text. New text inherits the style at the start of each replacement. */
+export const replaceTextStyleRanges = (
+  ranges: readonly TextStyleRange[],
+  changes: readonly { from: number; to: number; insert: string }[],
+) => {
+  const next: TextStyleRange[] = [];
+  let cursor = 0;
+  let delta = 0;
+  let index = 0;
+
+  const appendUntil = (end: number) => {
+    for (; ranges[index] && ranges[index].from < end; index++) {
+      const range = ranges[index];
+      appendRange(next, {
+        ...range,
+        from: Math.max(cursor, range.from) + delta,
+        to: Math.min(end, range.to) + delta,
+      });
+      if (range.to > end) {
+        break;
+      }
+    }
+  };
+
+  for (const { from, to, insert } of changes) {
+    appendUntil(from);
+    const style = ranges[index];
+    if (style && style.from <= from && insert.length) {
+      appendRange(next, {
+        ...style,
+        from: from + delta,
+        to: from + delta + insert.length,
+      });
+    }
+    while (ranges[index] && ranges[index].to <= to) {
+      index++;
+    }
+    cursor = to;
+    delta += insert.length - (to - from);
+  }
+  appendUntil(Infinity);
+  return next;
+};
+
 export const mapTextStyles = (
   ranges: readonly TextStyleRange[],
   mapPosition: (position: number, association: -1 | 1) => number,

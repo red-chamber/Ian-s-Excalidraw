@@ -7,9 +7,10 @@ import {
   importLibraryColors,
 } from "@excalidraw/excalidraw/colorLibrary";
 import { loadFromBlob } from "@excalidraw/excalidraw/data/blob";
+import { restoreAppState } from "@excalidraw/excalidraw/data/restore";
 import { serializeAsJSON } from "@excalidraw/excalidraw/data/json";
 import { t } from "@excalidraw/excalidraw/i18n";
-import { preventUnload } from "@excalidraw/common";
+import { KEYS, preventUnload } from "@excalidraw/common";
 import { getSceneVersion } from "@excalidraw/element";
 
 import {
@@ -76,20 +77,24 @@ export const useCanvasDirectory = (api: ExcalidrawImperativeAPI | null) => {
   const [collapsed, setCollapsed] = useState(true);
   const [browserSupported, setBrowserSupported] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [addedColors, setAddedColors] = useState<readonly string[]>([]);
   const [error, setError] = useState("");
 
   const hasActive = useCallback(() => active.current !== null, []);
 
-  const showError = (failure: unknown) => {
-    if (isCanvasDirectoryConflict(failure)) {
-      setError(t("labels.canvasDirectoryConflict"));
-    } else {
-      setError(t("labels.canvasDirectoryError"));
+  const showError = useCallback((failure: unknown) => {
+    const isConflict = isCanvasDirectoryConflict(failure);
+    const message = t(
+      isConflict
+        ? "labels.canvasDirectoryConflict"
+        : "labels.canvasDirectoryError",
+    );
+    setError(message);
+    if (!isConflict) {
       console.error(failure);
     }
-  };
+    return message;
+  }, []);
 
   const list = async (folder: CanvasDirectory) => {
     const files = await folder.list();
@@ -98,37 +103,44 @@ export const useCanvasDirectory = (api: ExcalidrawImperativeAPI | null) => {
     );
   };
 
-  const getView = () => host.current?.ownerDocument.defaultView;
+  const getView = useCallback(
+    () => host.current?.ownerDocument.defaultView,
+    [],
+  );
 
-  const run = async (action: () => Promise<void>) => {
-    if (locking.current) {
-      return;
-    }
-    locking.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      await action();
-    } catch (failure) {
-      if (!(failure instanceof Error && failure.name === "AbortError")) {
-        showError(failure);
+  const run = useCallback(
+    async (
+      action: () => Promise<void>,
+      onError?: (message: string) => void,
+    ) => {
+      if (locking.current) {
+        return;
       }
-    } finally {
-      locking.current = false;
-      setBusy(false);
-    }
-  };
+      locking.current = true;
+      setBusy(true);
+      setError("");
+      try {
+        await action();
+      } catch (failure) {
+        if (!(failure instanceof Error && failure.name === "AbortError")) {
+          const message = showError(failure);
+          onError?.(message);
+        }
+      } finally {
+        locking.current = false;
+        setBusy(false);
+      }
+    },
+    [showError],
+  );
 
-  const flushActive = async () => {
+  const flushActive = useCallback(async () => {
     getView()?.clearTimeout(timer.current);
     const board = active.current;
     if (board) {
       await saveCanvas(board);
-      if (active.current === board) {
-        setDirty(Boolean(board.pending));
-      }
     }
-  };
+  }, [getView]);
 
   useEffect(() => {
     const view = host.current?.ownerDocument
@@ -157,49 +169,108 @@ export const useCanvasDirectory = (api: ExcalidrawImperativeAPI | null) => {
       view.clearTimeout(timer.current);
       view.removeEventListener("beforeunload", beforeUnload);
     };
-  }, []);
+  }, [showError]);
 
-  const track = (...snapshot: SceneSnapshot) => {
-    const board = active.current;
-    if (!board) {
-      return;
-    }
-    const [elements, appState, files] = snapshot;
-    if (appState.name !== board.title || appState.fileHandle) {
-      if (board.snapshot) {
-        void saveCanvas(board).catch(showError);
-        active.current = null;
-        setOpenName(null);
-        setDirty(false);
-        setAddedColors([]);
+  const track = useCallback(
+    (...snapshot: SceneSnapshot) => {
+      const board = active.current;
+      if (!board) {
+        return;
       }
+      const [elements, appState, files] = snapshot;
+      if (appState.name !== board.title || appState.fileHandle) {
+        if (board.snapshot) {
+          void saveCanvas(board).catch(showError);
+          active.current = null;
+          setOpenName(null);
+          setAddedColors([]);
+        }
+        return;
+      }
+      const exportState = JSON.stringify(cleanAppStateForExport(appState));
+      const sceneVersion = getSceneVersion(elements);
+      const previous = board.snapshot;
+      const changed =
+        previous &&
+        (previous[0] !== elements ||
+          board.sceneVersion !== sceneVersion ||
+          previous[2] !== files ||
+          board.exportState !== exportState);
+      board.snapshot = snapshot;
+      board.sceneVersion = sceneVersion;
+      board.exportState = exportState;
+      if (!changed) {
+        return;
+      }
+      board.pending = snapshot;
+      const view = getView();
+      if (view) {
+        view.clearTimeout(timer.current);
+        timer.current = view.setTimeout(() => {
+          void flushActive().catch(showError);
+        }, 600);
+      }
+    },
+    [flushActive, getView, showError],
+  );
+
+  const save = useCallback(() => {
+    const board = active.current;
+    if (!api || !board) {
       return;
     }
-    const exportState = JSON.stringify(cleanAppStateForExport(appState));
-    const sceneVersion = getSceneVersion(elements);
-    const previous = board.snapshot;
-    const changed =
-      previous &&
-      (previous[0] !== elements ||
-        board.sceneVersion !== sceneVersion ||
-        previous[2] !== files ||
-        board.exportState !== exportState);
-    board.snapshot = snapshot;
-    board.sceneVersion = sceneVersion;
-    board.exportState = exportState;
-    if (!changed) {
-      return;
-    }
-    board.pending = snapshot;
-    setDirty(true);
+    return run(
+      async () => {
+        const appState = api.getAppState();
+        if (appState.name !== board.title || appState.fileHandle) {
+          return;
+        }
+        const snapshot: SceneSnapshot = [
+          api.getSceneElementsIncludingDeleted(),
+          appState,
+          api.getFiles(),
+        ];
+        track(...snapshot);
+        board.pending ??= snapshot;
+        await flushActive();
+        api.setToast({
+          message: t("toast.fileSavedToFilename").replace(
+            "{filename}",
+            () => `"${board.name}"`,
+          ),
+          duration: 1500,
+        });
+      },
+      (message) => api.setToast({ message }),
+    );
+  }, [api, flushActive, run, track]);
+
+  useEffect(() => {
     const view = getView();
-    if (view) {
-      view.clearTimeout(timer.current);
-      timer.current = view.setTimeout(() => {
-        void flushActive().catch(showError);
-      }, 600);
+    if (!view || !api) {
+      return;
     }
-  };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !event[KEYS.CTRL_OR_CMD] ||
+        event.shiftKey ||
+        event.altKey ||
+        event.isComposing ||
+        event.key.toLowerCase() !== KEYS.S ||
+        (!active.current && api.getAppState().fileHandle)
+      ) {
+        return;
+      }
+      // Handle the shortcut before the editor or browser can open Save As.
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) {
+        void save();
+      }
+    };
+    view.addEventListener("keydown", onKeyDown, true);
+    return () => view.removeEventListener("keydown", onKeyDown, true);
+  }, [api, getView, save]);
 
   const open = (name: string) =>
     run(async () => {
@@ -208,14 +279,23 @@ export const useCanvasDirectory = (api: ExcalidrawImperativeAPI | null) => {
         return;
       }
       const { contents, revision } = await directory.read(name);
-      const data = await loadFromBlob(new view.Blob([contents]), null, null);
+      const data = contents.trim()
+        ? await loadFromBlob(new view.Blob([contents]), null, null)
+        : {
+            elements: [],
+            appState: restoreAppState(
+              { fixedViewBackgroundColor: false },
+              null,
+            ),
+            files: {},
+          };
       await flushActive();
       const current = api.getAppState().colorLibrary ?? DEFAULT_COLOR_LIBRARY;
       const colorLibrary = importLibraryColors(
         current,
         data.elements,
         [data.appState.viewBackgroundColor],
-        { reviveRemoved: true },
+        { reviveRemoved: true, legacyFrameTitleColors: false },
       );
       const currentColors = new Set(current.colors);
       const title = name.replace(/\.excalidraw$/i, "");
@@ -252,7 +332,6 @@ export const useCanvasDirectory = (api: ExcalidrawImperativeAPI | null) => {
         });
       }
       setOpenName(name);
-      setDirty(false);
       setAddedColors(
         colorLibrary.colors.filter((color) => !currentColors.has(color)),
       );
@@ -273,7 +352,6 @@ export const useCanvasDirectory = (api: ExcalidrawImperativeAPI | null) => {
       await list(folder);
       active.current = null;
       setOpenName(null);
-      setDirty(false);
       setAddedColors([]);
       setDirectory(folder);
     });
@@ -287,12 +365,11 @@ export const useCanvasDirectory = (api: ExcalidrawImperativeAPI | null) => {
     names,
     openName,
     busy,
-    dirty,
     error,
     addedColors,
     choose,
     open,
-    save: () => run(flushActive),
+    save,
     closeWindow: (close: () => Promise<void>) =>
       run(async () => {
         await flushActive();

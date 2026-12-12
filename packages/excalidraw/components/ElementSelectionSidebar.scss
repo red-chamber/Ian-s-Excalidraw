@@ -44,11 +44,6 @@
 
       .element-selection-sidebar__apply {
         margin: 0.1rem 0 0;
-
-        &:disabled {
-          opacity: 0.5;
-          cursor: default;
-        }
       }
     }
 
@@ -68,14 +63,29 @@
       }
     }
 
-    &__apply {
+    &__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
       margin: 0.5rem 0.75rem;
+
+      button {
+        flex: 1 0 auto;
+      }
+    }
+
+    &__apply {
       padding: 0.4rem;
       color: var(--color-on-primary);
       background: var(--color-primary);
       border: 0;
       border-radius: 0.35rem;
       cursor: pointer;
+
+      &:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
     }
 
     &__properties {

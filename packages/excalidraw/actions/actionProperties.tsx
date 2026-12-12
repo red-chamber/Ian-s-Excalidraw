@@ -66,8 +66,11 @@ import {
   getColorTargetElement,
   getColorUpdate,
   supportsIndependentBackground,
+  applyTextStyle,
   hasFillStyle,
+  hasFixedTextInk,
   hasStrokeColor,
+  isShapeTextLabel,
 } from "@excalidraw/element";
 
 import {
@@ -110,7 +113,8 @@ import type {
 import type { ElementUpdate, Scene } from "@excalidraw/element";
 
 import { trackEvent } from "../analytics";
-import { canUseLibraryColor } from "../colorLibrary";
+import { ELEMENT_SELECTION_SIDEBAR } from "../elementSelectionMode";
+import { canUseLibraryColor, getDefaultShapeTextColor } from "../colorLibrary";
 import { canChangeStrokeColor } from "../components/shapeActionPredicates";
 import { RadioSelection } from "../components/RadioSelection";
 import { IconButton } from "../components/IconButton";
@@ -301,12 +305,25 @@ const offsetElementAfterFontResize = (
   });
 };
 
+const clearLocalTextProperty = (
+  { textStyles, originalText }: ExcalidrawTextElement,
+  property: "fontSize" | "color",
+) =>
+  textStyles?.some((range) => range[property] !== undefined)
+    ? {
+        textStyles: applyTextStyle(textStyles, 0, originalText.length, {
+          [property]: undefined,
+        }),
+      }
+    : {};
+
 const changeFontSize = (
   elements: readonly ExcalidrawElement[],
   appState: AppState,
   app: AppClassProperties,
   getNewFontSize: (element: ExcalidrawTextElement) => number,
   fallbackValue?: ExcalidrawTextElement["fontSize"],
+  clearLocalFontSize = false,
 ) => {
   const newFontSizes = new Set<number>();
   const elementsMap = app.scene.getNonDeletedElementsMap();
@@ -320,10 +337,11 @@ const changeFontSize = (
         newFontSizes.add(newFontSize);
         const container = app.scene.getContainerElement(oldElement);
 
-        let newElement: ExcalidrawTextElement = newElementWith(
-          oldElement,
-          getBaseFontSizeUpdate(oldElement, newFontSize, elementsMap),
-        );
+        let newElement: ExcalidrawTextElement = newElementWith(oldElement, {
+          ...getBaseFontSizeUpdate(oldElement, newFontSize, elementsMap),
+          ...(clearLocalFontSize &&
+            clearLocalTextProperty(oldElement, "fontSize")),
+        });
         redrawTextBoundingBox(
           newElement,
           container,
@@ -400,28 +418,50 @@ export const actionChangeStrokeColor = register<
     const target = resolveColorTarget(appState, elements, "strokeColor");
     const elementsMap = arrayToMap(elements);
 
+    const applyToAllText =
+      appState.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR;
+    const changed = { shapeText: false, otherStroke: false };
+    const updatedElements = changeProperty(
+      elements,
+      appState,
+      (element) => {
+        if (
+          !hasStrokeColor(element.type) ||
+          (appState.colorLibrary && hasFixedTextInk(element))
+        ) {
+          return element;
+        }
+        if (isShapeTextLabel(element)) {
+          if (isTransparent(color)) {
+            return element;
+          }
+          changed.shapeText = true;
+        } else {
+          changed.otherStroke = true;
+        }
+        return newElementWith(element, {
+          ...getColorUpdate(element, "strokeColor", color, elementsMap),
+          ...(applyToAllText &&
+            isTextElement(element) &&
+            clearLocalTextProperty(element, "color")),
+        });
+      },
+      !app.props.UIOptions.shapeTextOnly,
+    );
     return {
-      // a note and its label share one ink: coloring the label while editing
-      // it (no selection) colors the note too — the footer paints with it
-      elements: syncStickyNoteInk(
-        changeProperty(
-          elements,
-          appState,
-          (el) =>
-            hasStrokeColor(el.type)
-              ? newElementWith(
-                  el,
-                  getColorUpdate(el, "strokeColor", color, elementsMap),
-                )
-              : el,
-          !app.props.UIOptions.shapeTextOnly,
-        ),
-        elementsMap,
-      ),
+      elements: syncStickyNoteInk(updatedElements, elementsMap),
       appState: {
         ...appState,
         ...appStateUpdates,
-        ...getColorTargetAppStateUpdates(target, color),
+        ...(!changed.shapeText || changed.otherStroke
+          ? getColorTargetAppStateUpdates(target, color)
+          : {}),
+        ...(changed.shapeText && {
+          currentItemShapeTextColor: getDefaultShapeTextColor(
+            appState.colorLibrary,
+            color,
+          ),
+        }),
       },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     };
@@ -1085,6 +1125,7 @@ export const actionChangeFontSize = register<ExcalidrawTextElement["fontSize"]>(
           return value;
         },
         value,
+        appState.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR,
       );
     },
     PanelComponent: ({ elements, appState, updateData, app, data }) => {

@@ -74,6 +74,9 @@ import {
   getClosestPointOnEllipseArcOutline,
   deconstructRectanguloidElement,
   getElbowArrowSnapMidPoint,
+  getLinearPointAxisSnap,
+  getLinearPointSnapDistance,
+  getNearestOutlineSnapPoint,
   projectFixedPointOntoDiagonal,
 } from "./utils";
 
@@ -109,6 +112,7 @@ export type BindingStrategy =
       mode: BindMode;
       element: NonDeleted<ExcalidrawBindableElement>;
       focusPoint: GlobalPoint;
+      snappedToOutline?: true;
     }
   // Break the binding
   | {
@@ -225,7 +229,24 @@ export const bindOrUnbindBindingElement = (
     isMidpointSnappingEnabled,
     appState.objectsSnapModeEnabled,
   );
-  if (start.focusPoint || end.focusPoint) {
+  if (
+    opts?.initialBinding &&
+    start.mode === "orbit" &&
+    start.snappedToOutline
+  ) {
+    const [x, y] = start.focusPoint;
+    scene.mutateElement(arrow, { x, y });
+  } else if (
+    !isElbowArrow(arrow) &&
+    ((start.mode === "orbit" && start.snappedToOutline) ||
+      (end.mode === "orbit" && end.snappedToOutline))
+  ) {
+    LinearElementEditor.movePoints(
+      arrow,
+      scene,
+      getBoundPointUpdates(arrow, scene.getNonDeletedElementsMap()),
+    );
+  } else if (start.focusPoint || end.focusPoint) {
     // If the strategy dictates a focus point override, then
     // update the arrow points to point to the focus point.
     const updates: PointsPositionUpdates = new Map();
@@ -264,13 +285,14 @@ export const bindOrUnbindBindingElement = (
 
 const bindOrUnbindBindingElementEdge = (
   arrow: NonDeleted<ExcalidrawArrowElement>,
-  { mode, element, focusPoint }: BindingStrategy,
+  strategy: BindingStrategy,
   startOrEnd: "start" | "end",
   scene: Scene,
   zoom: ElementsState["zoom"],
   isMidpointSnappingEnabled = true,
   snapToEdge = false,
 ): void => {
+  const { mode, element, focusPoint } = strategy;
   // Bound ends always snap to the outline: Ctrl (binding disabled) leaves
   // the dragged end unbound, and only a new elbow arrow's non-dragged start
   // reverting to orbit binds then, which must snap to its outline too
@@ -288,9 +310,42 @@ const bindOrUnbindBindingElementEdge = (
       focusPoint,
       true,
       isMidpointSnappingEnabled,
-      snapToEdge,
+      snapToEdge || (mode === "orbit" && strategy.snappedToOutline),
+      mode === "orbit" && strategy.snappedToOutline ? focusPoint : undefined,
     );
   }
+};
+
+const getArrowBindingTarget = (
+  point: GlobalPoint,
+  elements: readonly Ordered<NonDeletedExcalidrawElement>[],
+  elementsMap: NonDeletedSceneElementsMap,
+  zoom: ElementsState["zoom"],
+  snapToOutline: boolean,
+) => {
+  const reach = snapToOutline ? getLinearPointSnapDistance(zoom) : 0;
+  const bindingDistance = maxBindingDistance_simple(zoom);
+  const hit = getHoveredElementForBinding(
+    point,
+    elements,
+    elementsMap,
+    zoom,
+    Math.max(bindingDistance, reach),
+  );
+  const outlinePoint =
+    snapToOutline && hit
+      ? getNearestOutlineSnapPoint(point, hit, elementsMap, reach)
+      : undefined;
+  return {
+    hit:
+      reach <= bindingDistance ||
+      outlinePoint ||
+      !hit ||
+      isPointInBindingArea(point, hit, elementsMap, zoom)
+        ? hit
+        : null,
+    outlinePoint,
+  };
 };
 
 const bindingStrategyForElbowArrowEndpointDragging = (
@@ -301,12 +356,14 @@ const bindingStrategyForElbowArrowEndpointDragging = (
   appState: Pick<
     ElementsState,
     "isBindingEnabled" | "selectedLinearElement" | "zoom"
-  >,
+  > & { objectsSnapModeEnabled?: boolean },
   opts?: {
     altKey?: boolean;
     newArrow?: boolean;
     initialBinding?: boolean;
+    angleLocked?: boolean;
   },
+  gridPointer?: GlobalPoint,
 ): {
   start: BindingStrategy;
   end: BindingStrategy;
@@ -326,14 +383,31 @@ const bindingStrategyForElbowArrowEndpointDragging = (
     point,
     elementsMap,
   );
-  const hit = isBindingEnabled(appState)
-    ? getHoveredElementForBinding(
-        globalPoint,
+  const bindingEnabled = isBindingEnabled(appState);
+  const { hit: target, outlinePoint } = bindingEnabled
+    ? getArrowBindingTarget(
+        gridPointer ?? globalPoint,
         elements,
         elementsMap,
         appState.zoom,
+        (!!appState.objectsSnapModeEnabled || !!gridPointer) &&
+          !opts?.altKey &&
+          !opts?.angleLocked,
       )
-    : null;
+    : { hit: null, outlinePoint: undefined };
+  // Away from landmarks, keep ordinary binding at the grid-snapped point.
+  const hit =
+    bindingEnabled &&
+    gridPointer &&
+    !outlinePoint &&
+    !pointsEqual(gridPointer, globalPoint)
+      ? getHoveredElementForBinding(
+          globalPoint,
+          elements,
+          elementsMap,
+          appState.zoom,
+        )
+      : target;
 
   // Shapes that enclosed the start of this creation or endpoint drag gesture
   // stay eligible for inside-binding until the gesture finishes (pointer up).
@@ -341,6 +415,7 @@ const bindingStrategyForElbowArrowEndpointDragging = (
     appState.selectedLinearElement?.initialState.elbowDragEnclosingIds;
   const bindInside =
     !!hit &&
+    !outlinePoint &&
     (!!opts?.altKey ||
       (!!opts?.newArrow && !!opts?.initialBinding) ||
       !!enclosingIds?.includes(hit.id)) &&
@@ -356,11 +431,14 @@ const bindingStrategyForElbowArrowEndpointDragging = (
       : {
           element: hit,
           mode: "orbit",
-          focusPoint: LinearElementEditor.getPointAtIndexGlobalCoordinates(
-            arrow,
-            pointIdx,
-            elementsMap,
-          ),
+          focusPoint:
+            outlinePoint ??
+            LinearElementEditor.getPointAtIndexGlobalCoordinates(
+              arrow,
+              pointIdx,
+              elementsMap,
+            ),
+          ...(outlinePoint && { snappedToOutline: true as const }),
         }
     : {
         mode: null,
@@ -709,7 +787,7 @@ export const getBindingStrategyForDraggingBindingElementEndpoints = (
     | "isMidpointSnappingEnabled"
     | "selectedLinearElement"
     | "zoom"
-  >,
+  > & { objectsSnapModeEnabled?: boolean },
   opts?: {
     newArrow?: boolean;
     angleLocked?: boolean;
@@ -742,6 +820,56 @@ export const getBindingStrategyForDraggingBindingElementEndpoints = (
   );
 };
 
+const alignArrowEndpointToOutline = (
+  point: GlobalPoint,
+  anchor: GlobalPoint,
+  target: ExcalidrawBindableElement,
+  elementsMap: ElementsMap,
+  zoom: ElementsState["zoom"],
+  pointInElement: boolean,
+): GlobalPoint | undefined => {
+  const alignment = getLinearPointAxisSnap(point, [anchor], zoom);
+  if (
+    !alignment ||
+    pointDistanceSq(point, anchor) < BASE_ARROW_MIN_LENGTH ** 2 ||
+    isPointInElement(anchor, target, elementsMap)
+  ) {
+    return;
+  }
+
+  const vertical = alignment.snapX;
+  const advance = vertical ? point[1] - anchor[1] : point[0] - anchor[0];
+  const reach = pointInElement
+    ? 8 / zoom.value
+    : Math.max(
+        getLinearPointSnapDistance(zoom),
+        maxBindingDistance_simple(zoom),
+      );
+  const limit = advance + Math.sign(advance) * reach;
+  const crossings = intersectElementWithLineSegment(
+    target,
+    elementsMap,
+    lineSegment(
+      anchor,
+      vertical
+        ? pointFrom<GlobalPoint>(anchor[0], anchor[1] + limit)
+        : pointFrom<GlobalPoint>(anchor[0] + limit, anchor[1]),
+    ),
+  );
+
+  // The first contact must be near the pointer, even if the far edge is closer.
+  const axis = vertical ? 1 : 0;
+  const edge = crossings.sort(
+    (a, b) =>
+      Math.abs(a[axis] - anchor[axis]) - Math.abs(b[axis] - anchor[axis]),
+  )[0];
+  if (edge && Math.abs(edge[axis] - point[axis]) <= reach) {
+    return vertical
+      ? pointFrom<GlobalPoint>(anchor[0], edge[1])
+      : pointFrom<GlobalPoint>(edge[0], anchor[1]);
+  }
+};
+
 const getBindingStrategyForDraggingBindingElementEndpoints_simple = (
   arrow: NonDeleted<ExcalidrawArrowElement>,
   draggingPoints: PointsPositionUpdates,
@@ -757,7 +885,7 @@ const getBindingStrategyForDraggingBindingElementEndpoints_simple = (
     | "isMidpointSnappingEnabled"
     | "selectedLinearElement"
     | "zoom"
-  >,
+  > & { objectsSnapModeEnabled?: boolean },
   opts?: {
     newArrow?: boolean;
     angleLocked?: boolean;
@@ -805,6 +933,9 @@ const getBindingStrategyForDraggingBindingElementEndpoints_simple = (
       elements,
       appState,
       opts,
+      opts?.gridSize && !opts.angleLocked && !opts.altKey
+        ? pointFrom<GlobalPoint>(scenePointerX, scenePointerY)
+        : undefined,
     );
   }
 
@@ -832,13 +963,18 @@ const getBindingStrategyForDraggingBindingElementEndpoints_simple = (
     localPoint,
     elementsMap,
   );
-  const hit = getHoveredElementForBinding(
-    opts?.angleLocked || appState.gridModeEnabled
+  const snapToLandmark =
+    (!!appState.objectsSnapModeEnabled || !!opts?.gridSize) &&
+    !opts?.altKey &&
+    !opts?.angleLocked;
+  const { hit, outlinePoint } = getArrowBindingTarget(
+    opts?.angleLocked || opts?.gridSize || appState.gridModeEnabled
       ? pointFrom<GlobalPoint>(scenePointerX, scenePointerY)
       : globalPoint,
     elements,
     elementsMap,
     appState.zoom,
+    snapToLandmark,
   );
   const pointInElement =
     hit &&
@@ -861,6 +997,7 @@ const getBindingStrategyForDraggingBindingElementEndpoints_simple = (
       otherBinding.fixedPoint,
       otherBindableElement,
       elementsMap,
+      otherBinding.snapToEdge,
     );
   const otherFocusPointIsInElement =
     otherBindableElement &&
@@ -953,47 +1090,6 @@ const getBindingStrategyForDraggingBindingElementEndpoints_simple = (
     };
   }
 
-  // Handle normal cases
-  const current: BindingStrategy = hit
-    ? pointInElement
-      ? {
-          mode: "inside",
-          element: hit,
-          focusPoint: globalPoint,
-        }
-      : {
-          mode: "orbit",
-          element: hit,
-          focusPoint:
-            projectFixedPointOntoDiagonal(
-              arrow,
-              opts?.angleLocked
-                ? globalPoint
-                : appState.gridModeEnabled
-                ? snapBoundPointToGrid(
-                    pointFrom<GlobalPoint>(scenePointerX, scenePointerY),
-                    hit,
-                    elementsMap,
-                    appState.gridSize as NullableGridSize,
-                    arrow,
-                    LinearElementEditor.getPointAtIndexGlobalCoordinates(
-                      arrow,
-                      startDragged ? 1 : -2,
-                      elementsMap,
-                    ),
-                  )
-                : globalPoint,
-              hit,
-              startDragged ? "start" : "end",
-              elementsMap,
-              appState.zoom,
-              appState.isMidpointSnappingEnabled &&
-                !opts?.angleLocked &&
-                !appState.gridModeEnabled,
-            ) || globalPoint,
-        }
-    : { mode: null };
-
   const otherEndpoint = LinearElementEditor.getPointAtIndexGlobalCoordinates(
     arrow,
     startDragged ? -1 : 0,
@@ -1053,6 +1149,70 @@ const getBindingStrategyForDraggingBindingElementEndpoints_simple = (
             appState.zoom,
             appState.isMidpointSnappingEnabled,
           ) || otherEndpoint,
+      };
+    }
+  }
+
+  let current: BindingStrategy = { mode: null };
+  if (hit) {
+    const snappedPoint =
+      snapToLandmark && appState.objectsSnapModeEnabled
+        ? alignArrowEndpointToOutline(
+            globalPoint,
+            arrow.points.length === 2
+              ? other.focusPoint || otherFocusPoint || otherEndpoint
+              : LinearElementEditor.getPointAtIndexGlobalCoordinates(
+                  arrow,
+                  startDragged ? 1 : -2,
+                  elementsMap,
+                ),
+            hit,
+            elementsMap,
+            appState.zoom,
+            !!pointInElement,
+          ) ?? outlinePoint
+        : outlinePoint;
+
+    if (snappedPoint) {
+      current = {
+        mode: "orbit",
+        element: hit,
+        focusPoint: snappedPoint,
+        snappedToOutline: true,
+      };
+    } else if (pointInElement) {
+      current = { mode: "inside", element: hit, focusPoint: globalPoint };
+    } else {
+      const point =
+        appState.gridModeEnabled && !opts?.angleLocked
+          ? snapBoundPointToGrid(
+              pointFrom<GlobalPoint>(scenePointerX, scenePointerY),
+              hit,
+              elementsMap,
+              appState.gridSize as NullableGridSize,
+              arrow,
+              LinearElementEditor.getPointAtIndexGlobalCoordinates(
+                arrow,
+                startDragged ? 1 : -2,
+                elementsMap,
+              ),
+            )
+          : globalPoint;
+      current = {
+        mode: "orbit",
+        element: hit,
+        focusPoint:
+          projectFixedPointOntoDiagonal(
+            arrow,
+            point,
+            hit,
+            startDragged ? "start" : "end",
+            elementsMap,
+            appState.zoom,
+            appState.isMidpointSnappingEnabled &&
+              !opts?.angleLocked &&
+              !appState.gridModeEnabled,
+          ) || globalPoint,
       };
     }
   }
@@ -1284,6 +1444,7 @@ export const bindBindingElement = (
   shouldSnapToOutline = true,
   isMidpointSnappingEnabled = true,
   snapToEdge = false,
+  outlinePoint?: GlobalPoint,
 ): void => {
   const elementsMap = scene.getNonDeletedElementsMap();
 
@@ -1304,6 +1465,7 @@ export const bindBindingElement = (
         shouldSnapToOutline,
         isMidpointSnappingEnabled,
         snapToEdge,
+        outlinePoint,
       ),
     };
   } else {
@@ -1316,6 +1478,7 @@ export const bindBindingElement = (
         startOrEnd,
         elementsMap,
         focusPoint,
+        snapToEdge && mode === "orbit",
       ),
     };
   }
@@ -1620,6 +1783,7 @@ export const reanchorBindingsToOutline = (
         binding.fixedPoint,
         changedElement,
         elementsMap,
+        binding.snapToEdge,
       );
 
       if (
@@ -1648,6 +1812,7 @@ export const reanchorBindingsToOutline = (
           startOrEndName,
           elementsMap,
           outlinePoint,
+          binding.snapToEdge,
         ),
       };
     }
@@ -2205,6 +2370,18 @@ export const bindPointToSnapToElementOutline = (
     return point;
   }
 
+  if (elbowed && snapToEdge) {
+    const outlinePoint = getNearestOutlineSnapPoint(
+      point,
+      bindableElement,
+      elementsMap,
+      PRECISION,
+    );
+    if (outlinePoint) {
+      return outlinePoint;
+    }
+  }
+
   const edgePoint =
     isRectanguloidElement(bindableElement) && elbowed
       ? avoidRectangularCorner(
@@ -2455,9 +2632,10 @@ const extractBinding = (
     element,
     fixedPoint: binding.fixedPoint,
     focusPoint: getGlobalFixedPointForBindableElement(
-      normalizeFixedPoint(binding.fixedPoint),
+      binding.fixedPoint,
       element,
       elementsMap,
+      !arrow.elbowed && binding.snapToEdge,
     ),
     binding,
     mode: binding.mode,
@@ -2569,9 +2747,10 @@ export const updateBoundPoint = (
   }
 
   const focusPoint = getGlobalFixedPointForBindableElement(
-    normalizeFixedPoint(binding.fixedPoint),
+    binding.fixedPoint,
     bindableElement,
     elementsMap,
+    binding.snapToEdge,
   );
 
   // 0. Short-circuit for inside binding as it doesn't require any
@@ -2726,6 +2905,7 @@ export const calculateFixedPointForElbowArrowBinding = (
   shouldSnapToOutline = true,
   isMidpointSnappingEnabled = true,
   snapToEdge = false,
+  outlinePoint?: GlobalPoint,
 ): { fixedPoint: FixedPoint } => {
   const bounds = [
     hoveredElement.x,
@@ -2733,22 +2913,24 @@ export const calculateFixedPointForElbowArrowBinding = (
     hoveredElement.x + hoveredElement.width,
     hoveredElement.y + hoveredElement.height,
   ] as Bounds;
-  const snappedPoint = shouldSnapToOutline
-    ? bindPointToSnapToElementOutline(
-        linearElement,
-        hoveredElement,
-        startOrEnd,
-        elementsMap,
-        zoom,
-        undefined,
-        isMidpointSnappingEnabled,
-        snapToEdge,
-      )
-    : LinearElementEditor.getPointAtIndexGlobalCoordinates(
-        linearElement,
-        startOrEnd === "start" ? 0 : -1,
-        elementsMap,
-      );
+  const snappedPoint =
+    outlinePoint ??
+    (shouldSnapToOutline
+      ? bindPointToSnapToElementOutline(
+          linearElement,
+          hoveredElement,
+          startOrEnd,
+          elementsMap,
+          zoom,
+          undefined,
+          isMidpointSnappingEnabled,
+          snapToEdge,
+        )
+      : LinearElementEditor.getPointAtIndexGlobalCoordinates(
+          linearElement,
+          startOrEnd === "start" ? 0 : -1,
+          elementsMap,
+        ));
   const globalMidPoint = pointFrom(
     bounds[0] + (bounds[2] - bounds[0]) / 2,
     bounds[1] + (bounds[3] - bounds[1]) / 2,
@@ -2776,12 +2958,15 @@ export const calculateFixedPointForElbowArrowBinding = (
   const sizeFloor = getBindingGap(hoveredElement);
 
   return {
-    fixedPoint: normalizeFixedPoint([
-      (nonRotatedSnappedGlobalPoint[0] - hoveredElement.x) /
-        Math.max(hoveredElement.width, sizeFloor),
-      (nonRotatedSnappedGlobalPoint[1] - hoveredElement.y) /
-        Math.max(hoveredElement.height, sizeFloor),
-    ]),
+    fixedPoint: normalizeFixedPoint(
+      [
+        (nonRotatedSnappedGlobalPoint[0] - hoveredElement.x) /
+          Math.max(hoveredElement.width, sizeFloor),
+        (nonRotatedSnappedGlobalPoint[1] - hoveredElement.y) /
+          Math.max(hoveredElement.height, sizeFloor),
+      ],
+      !!outlinePoint,
+    ),
   };
 };
 
@@ -2848,6 +3033,7 @@ export const calculateFixedPointForNonElbowArrowBinding = (
   startOrEnd: "start" | "end",
   elementsMap: ElementsMap,
   focusPoint?: GlobalPoint,
+  preserveMidpoint = false,
 ): { fixedPoint: FixedPoint } => {
   const edgePoint: GlobalPoint = focusPoint
     ? focusPoint
@@ -2873,7 +3059,7 @@ export const calculateFixedPointForNonElbowArrowBinding = (
     hoveredElement.width < MIN_BINDABLE_SIZE ||
     hoveredElement.height < MIN_BINDABLE_SIZE
   ) {
-    return { fixedPoint: normalizeFixedPoint([0.5, 0.5]) };
+    return { fixedPoint: normalizeFixedPoint([0.5, 0.5], preserveMidpoint) };
   }
 
   // Floor the divisor at the binding gap (rather than at ~0) so that
@@ -2891,7 +3077,10 @@ export const calculateFixedPointForNonElbowArrowBinding = (
     Math.max(hoveredElement.height, sizeFloor);
 
   return {
-    fixedPoint: normalizeFixedPoint([fixedPointX, fixedPointY]),
+    fixedPoint: normalizeFixedPoint(
+      [fixedPointX, fixedPointY],
+      preserveMidpoint,
+    ),
   };
 };
 
@@ -3320,8 +3509,12 @@ export const getGlobalFixedPointForBindableElement = (
   fixedPointRatio: FixedPoint,
   element: ExcalidrawBindableElement,
   elementsMap: ElementsMap,
+  preserveMidpoint = false,
 ): GlobalPoint => {
-  const [fixedX, fixedY] = normalizeFixedPoint(fixedPointRatio);
+  const [fixedX, fixedY] = normalizeFixedPoint(
+    fixedPointRatio,
+    preserveMidpoint,
+  );
 
   return pointRotateRads(
     pointFrom(
@@ -3353,6 +3546,7 @@ export const getGlobalFixedPoints = (
           arrow.startBinding.fixedPoint,
           startElement as ExcalidrawBindableElement,
           elementsMap,
+          arrow.startBinding.snapToEdge,
         )
       : pointFrom<GlobalPoint>(
           arrow.x + arrow.points[0][0],
@@ -3364,6 +3558,7 @@ export const getGlobalFixedPoints = (
           arrow.endBinding.fixedPoint,
           endElement as ExcalidrawBindableElement,
           elementsMap,
+          arrow.endBinding.snapToEdge,
         )
       : pointFrom<GlobalPoint>(
           arrow.x + arrow.points[arrow.points.length - 1][0],
@@ -3400,6 +3595,7 @@ const FIXED_POINT_BOUND = 10;
 
 export const normalizeFixedPoint = <T extends FixedPoint>(
   fixedPoint: T,
+  preserveMidpoint = false,
 ): FixedPoint => {
   if (!isFixedPoint(fixedPoint)) {
     return [0.5001, 0.5001];
@@ -3414,8 +3610,9 @@ export const normalizeFixedPoint = <T extends FixedPoint>(
   // Do not allow a precise 0.5 for fixed point ratio
   // to avoid jumping arrow heading due to floating point imprecision
   if (
-    Math.abs(clamped[0] - 0.5) < EPSILON ||
-    Math.abs(clamped[1] - 0.5) < EPSILON
+    !preserveMidpoint &&
+    (Math.abs(clamped[0] - 0.5) < EPSILON ||
+      Math.abs(clamped[1] - 0.5) < EPSILON)
   ) {
     return clamped.map((ratio) =>
       Math.abs(ratio - 0.5) < EPSILON ? 0.5001 : ratio,

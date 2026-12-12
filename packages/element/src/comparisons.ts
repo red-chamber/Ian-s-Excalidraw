@@ -1,4 +1,4 @@
-import type { ElementOrToolType } from "./types";
+import type { ElementOrToolType, ExcalidrawElement } from "./types";
 export const hasBackground = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "frame" ||
@@ -18,6 +18,14 @@ export const hasFillStyle = (type: ElementOrToolType) =>
 
 export const hasTextInk = (type: ElementOrToolType) =>
   type === "text" || type === "stickynote";
+
+export const isShapeTextLabel = (element: ExcalidrawElement) =>
+  element.type === "text" && !!element.shapeTextBox;
+
+export const hasFixedTextInk = (element: ExcalidrawElement) =>
+  hasTextInk(element.type) &&
+  !isShapeTextLabel(element) &&
+  element.customData?.preserveColors !== true;
 
 export const hasStrokeColor = (type: ElementOrToolType) =>
   type === "rectangle" ||

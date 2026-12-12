@@ -150,6 +150,10 @@ CommandPalette.displayName = "CommandPalette";
 export const SearchMenu = (opts?: { className?: string }) => {
   const { t } = useI18n();
   const actionManager = useExcalidrawActionManager();
+  const { shapeTextOnly } = useAppProps().UIOptions;
+  if (shapeTextOnly) {
+    return null;
+  }
 
   return (
     <DropdownMenuItem

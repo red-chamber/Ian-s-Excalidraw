@@ -10,7 +10,7 @@ import { probablySupportsClipboardBlob } from "../clipboard";
 import { t } from "../i18n";
 import { getShortcutKey } from "../shortcut";
 
-import { useExcalidrawActionManager } from "./App.context";
+import { useAppProps, useExcalidrawActionManager } from "./App.context";
 import { Dialog } from "./Dialog";
 import { ExternalLinkIcon, GithubIcon, youtubeIcon } from "./icons";
 
@@ -127,6 +127,7 @@ const ShortcutKey = (props: { children: React.ReactNode }) => (
 
 export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
   const actionManager = useExcalidrawActionManager();
+  const { shapeTextOnly } = useAppProps().UIOptions;
   const handleClose = React.useCallback(() => {
     if (onClose) {
       onClose();
@@ -318,7 +319,7 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
               shortcuts={[getShortcutKey("Alt+/")]}
             />
             <Shortcut
-              label={t("search.title")}
+              label={t(shapeTextOnly ? "textSearch.title" : "search.title")}
               shortcuts={[getShortcutFromShortcutName("searchMenu")]}
             />
             <Shortcut

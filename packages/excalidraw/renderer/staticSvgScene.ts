@@ -1,5 +1,6 @@
 import {
   BOUND_TEXT_PADDING,
+  COLOR_WHITE,
   FRAME_STYLE,
   MAX_DECIMALS_FOR_SVG_EXPORT,
   SVG_NS,
@@ -867,6 +868,7 @@ const renderElementToSvg = (
           element.strokeColor,
           renderConfig.theme === THEME.DARK,
         );
+        const titleOutline = element.customData?.frameTitleOutlineWidth;
         const appendText = (
           value: string,
           x: number,
@@ -898,6 +900,12 @@ const renderElementToSvg = (
                 )
               : textColor,
           );
+          if (typeof titleOutline === "number" && titleOutline > 0) {
+            text.setAttribute("stroke", COLOR_WHITE);
+            text.setAttribute("stroke-width", String(titleOutline));
+            text.setAttribute("stroke-linejoin", "round");
+            text.setAttribute("paint-order", "stroke fill");
+          }
           text.setAttribute("text-anchor", anchor);
           text.setAttribute("style", "white-space: pre;");
           text.setAttribute("direction", direction);

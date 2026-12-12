@@ -31,7 +31,7 @@ import {
   newElementWith,
   type ElementUpdate,
 } from "./mutateElement";
-import { hasTextInk } from "./comparisons";
+import { hasFixedTextInk } from "./comparisons";
 
 import { isNonDeletedElement } from "./sceneElements";
 import { applySceneTextFont } from "./sceneTextFont";
@@ -40,6 +40,7 @@ import type { FontFamily } from "@excalidraw/common";
 import type { RenderEnvironment } from "./renderEnvironment";
 
 import type {
+  ElbowArrowSnapToEdge,
   ExcalidrawElement,
   NonDeletedExcalidrawElement,
   NonDeleted,
@@ -320,8 +321,7 @@ export class Scene {
     const color = this.fixedTextColor;
     const needsTextColor = (element: ExcalidrawElement) =>
       !element.isDeleted &&
-      hasTextInk(element.type) &&
-      element.customData?.preserveColors !== true &&
+      hasFixedTextInk(element) &&
       element.strokeColor !== color;
     const textColorElements =
       color && elements.some(needsTextColor)
@@ -480,7 +480,7 @@ export class Scene {
       isMidpointSnappingEnabled?: boolean;
       startInside?: boolean;
       endInside?: boolean;
-      snapToEdge?: boolean;
+      snapToEdge?: ElbowArrowSnapToEdge;
     } = {
       informMutation: true,
       isDragging: false,
@@ -493,9 +493,7 @@ export class Scene {
     const { version: nextVersion } = mutateElement(
       element,
       elementsMap,
-      strokeColor &&
-        hasTextInk(element.type) &&
-        element.customData?.preserveColors !== true
+      strokeColor && hasFixedTextInk(element)
         ? { ...updates, strokeColor }
         : updates,
       options,

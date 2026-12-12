@@ -525,6 +525,7 @@ function CommandPaletteInner({
           category: DEFAULT_CATEGORIES.app,
           icon: searchIcon,
           viewMode: true,
+          predicate: () => !appProps.UIOptions.shapeTextOnly,
           perform: () => {
             actionManager.executeAction(actionToggleSearchMenu);
           },

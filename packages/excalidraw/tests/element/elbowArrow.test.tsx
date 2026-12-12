@@ -1492,17 +1492,17 @@ describe("elbow arrow ui", () => {
       UI.clickTool("arrow");
       UI.clickOnTestId("elbow-arrow");
 
-      // Raw pointer (112, 200) is just outside rect (x=115), but snaps to
-      // grid point (120, 200) inside rect
+      // This is away from corners and midpoints. The raw pointer (112, 180)
+      // is just outside the rect but snaps to the grid inside it.
       mouse.reset();
-      mouse.downAt(112, 200);
-      mouse.moveTo(200, 200);
+      mouse.downAt(112, 180);
+      mouse.moveTo(200, 180);
 
       const arrow = h.state.newElement as ExcalidrawElbowArrowElement;
       expect(h.state.suggestedBinding?.element.id).toBe(rect.id);
       expect(h.state.suggestedBinding?.inside).toBe(true);
-      expect(startOf(arrow)).toCloselyEqualPoints([[120, 200]]);
-      expect(endOf(arrow)).toCloselyEqualPoints([[200, 200]]);
+      expect(startOf(arrow)).toCloselyEqualPoints([[120, 180]]);
+      expect(endOf(arrow)).toCloselyEqualPoints([[200, 180]]);
 
       mouse.up();
 

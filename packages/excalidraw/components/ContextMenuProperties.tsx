@@ -1,9 +1,11 @@
 import { colorToHex, FONT_FAMILY, isTransparent } from "@excalidraw/common";
 import {
   getContainerElement,
+  getCommonTextStyleValue,
   hasStrokeColor,
   hasTextInk,
   isTextElement,
+  isShapeTextLabel,
   supportsIndependentBackground,
   toolIsArrow,
 } from "@excalidraw/element";
@@ -18,6 +20,7 @@ import {
   actionChangeOpacity,
   actionChangeStrokeColor,
 } from "../actions";
+import { ELEMENT_SELECTION_SIDEBAR } from "../elementSelectionMode";
 import { t } from "../i18n";
 import {
   canChangeRoundness,
@@ -129,6 +132,7 @@ export const getContextProperties = (
     return [];
   }
   const text = selected.every(isTextElement);
+  const applyToAllText = state.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR;
   const predicates = getShapeActionPredicates(
     {
       ...state,
@@ -163,14 +167,30 @@ export const getContextProperties = (
             common(
               (element) =>
                 hasStrokeColor(element.type) &&
-                !(state.colorLibrary && hasTextInk(element.type)),
+                !(
+                  state.colorLibrary &&
+                  hasTextInk(element.type) &&
+                  !isShapeTextLabel(element)
+                ),
             ) && (
               <ColorProperty
                 app={app}
                 label={t(text ? "labels.textColor" : "labels.stroke")}
-                color={shared((element) => element.strokeColor)}
+                color={shared((element) =>
+                  applyToAllText && isTextElement(element)
+                    ? getCommonTextStyleValue(
+                        element.textStyles ?? [],
+                        0,
+                        element.originalText.length,
+                        "color",
+                        element.strokeColor,
+                      ) ?? null
+                    : element.strokeColor,
+                )}
                 fallback="#1e1e1e"
-                allowTransparent={canUseTransparent}
+                allowTransparent={
+                  canUseTransparent && !selected.some(isShapeTextLabel)
+                }
                 onChange={(color) =>
                   actionManager.executeAction(
                     actionChangeStrokeColor,
@@ -299,11 +319,21 @@ export const getContextProperties = (
         <>
           <NumberProperty
             label={t("labels.fontSizeNumber")}
-            value={shared((element) =>
-              isTextElement(element)
-                ? element.baseFontSize ?? element.fontSize
-                : null,
-            )}
+            value={shared((element) => {
+              if (!isTextElement(element)) {
+                return null;
+              }
+              const baseSize = element.baseFontSize ?? element.fontSize;
+              return applyToAllText
+                ? getCommonTextStyleValue(
+                    element.textStyles ?? [],
+                    0,
+                    element.originalText.length,
+                    "fontSize",
+                    baseSize,
+                  ) ?? null
+                : baseSize;
+            })}
             min={1}
             max={1000}
             onCommit={(value) =>

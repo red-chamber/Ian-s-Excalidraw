@@ -9,6 +9,10 @@ import { CaptureUpdateAction } from "@excalidraw/history";
 
 import { searchIcon } from "../components/icons";
 
+import {
+  actionFindReplaceText,
+  getSearchableText,
+} from "./actionFindReplaceText";
 import { register } from "./register";
 
 export const actionToggleSearchMenu = register({
@@ -25,6 +29,10 @@ export const actionToggleSearchMenu = register({
   perform(elements, appState, _, app) {
     if (appState.openDialog) {
       return false;
+    }
+
+    if (app.props.UIOptions.shapeTextOnly) {
+      return actionFindReplaceText.perform(elements, appState, null, app);
     }
 
     if (
@@ -54,5 +62,13 @@ export const actionToggleSearchMenu = register({
   predicate: (element, appState, props) => {
     return props.gridModeEnabled === undefined;
   },
-  keyTest: (event) => event[KEYS.CTRL_OR_CMD] && event.key === KEYS.F,
+  keyTest: (event, state, _elements, app) =>
+    event[KEYS.CTRL_OR_CMD] &&
+    event.key === KEYS.F &&
+    (!app.props.UIOptions.shapeTextOnly ||
+      (!state.openDialog &&
+        !state.viewModeEnabled &&
+        Object.keys(state.selectedElementIds).some((id) =>
+          getSearchableText(app, id),
+        ))),
 });

@@ -15,6 +15,7 @@ import { updateElbowArrowPoints } from "./elbowArrow";
 import { isElbowArrow } from "./typeChecks";
 
 import type {
+  ElbowArrowSnapToEdge,
   ElementsMap,
   ExcalidrawElbowArrowElement,
   ExcalidrawElement,
@@ -47,7 +48,7 @@ export const mutateElement = <TElement extends Mutable<ExcalidrawElement>>(
     isMidpointSnappingEnabled?: boolean;
     startInside?: boolean;
     endInside?: boolean;
-    snapToEdge?: boolean;
+    snapToEdge?: ElbowArrowSnapToEdge;
   },
 ) => {
   let didChange = false;
