@@ -4,6 +4,7 @@ import {
   hitElementItself,
   isSelectedViaGroup,
   isShapeTextContainer,
+  isTableElement,
   isTextElement,
   loadMathTextForElements,
   updateBoundElements,
@@ -53,7 +54,6 @@ import {
   actionToggleMinimap,
   actionToggleObjectsSnapMode,
   actionToggleStats,
-  actionToggleZenMode,
   actionUnbindText,
   actionUngroup,
   copyText,
@@ -86,6 +86,7 @@ import { getContextProperties } from "./ContextMenuProperties";
 import type { NonDeletedExcalidrawElement } from "@excalidraw/element/types";
 
 import type App from "./App";
+import type { Action } from "../actions/types";
 import type { ContextMenuItems } from "./ContextMenu";
 
 type AppContextMenuDependencies = {
@@ -143,10 +144,6 @@ export class AppContextMenu {
     if (!this.app.isInteractionEnabled()) {
       return;
     }
-
-    // a context menu during a press (touch long-press) means the user is
-    // not committing a bucket click
-    this.app.bucketFill.cancel();
 
     if (
       (pointer.pointerType === "touch" ||
@@ -301,7 +298,6 @@ export class AppContextMenu {
         return [
           ...options,
           actionToggleGridMode,
-          actionToggleZenMode,
           actionToggleViewMode,
           actionToggleMinimap,
           actionToggleStats,
@@ -322,7 +318,6 @@ export class AppContextMenu {
         actionToggleObjectsSnapMode,
         actionToggleArrowBinding,
         actionToggleMidpointSnapping,
-        actionToggleZenMode,
         actionToggleViewMode,
         actionToggleMinimap,
         actionToggleStats,
@@ -340,6 +335,18 @@ export class AppContextMenu {
 
     const selected = this.app.scene.getSelectedElements(this.app.state);
     const multipleSelected = selected.length > 1;
+    const table = !multipleSelected && isTableElement(element) ? element : null;
+    const editTable: Action | false | null = table &&
+      !table.locked && {
+        name: "editTable",
+        label: "table.edit" as const,
+        icon: pencilIcon,
+        trackEvent: false as const,
+        perform: () => {
+          this.app.setOpenDialog({ name: "editTable", elementId: table.id });
+          return false as const;
+        },
+      };
     const findReplace =
       (element ? isTextElement(element) : selected.every(isTextElement)) &&
       selected.some(({ id }) => getSearchableText(this.app, id)) &&
@@ -447,6 +454,7 @@ export class AppContextMenu {
         multipleSelected &&
         !Object.values(this.app.state.selectedGroupIds).some(Boolean);
       return [
+        editTable,
         formulaId ? editFormulaAction(formulaId) : null,
         findReplace,
         ...getContextProperties(this.app, editCommonProperties),

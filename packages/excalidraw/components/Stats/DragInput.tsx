@@ -167,7 +167,7 @@ const StatsDragInput = <
     if (isNaN(original) || Math.abs(rounded - original) >= SMALLEST_DELTA) {
       stateRef.current.lastUpdatedValue = updatedValue;
       // a real snapshot (copies), like the pointer-drag path builds: the
-      // callbacks derive gesture-start values from it — e.g. a sticky note's
+      // callbacks derive gesture-start values from it — e.g. an element's
       // width and its label's font ceiling — and the live map would already
       // carry the change they apply. A typed value is applied once, so the
       // scene at this point still is the original.

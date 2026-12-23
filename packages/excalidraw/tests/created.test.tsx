@@ -24,8 +24,6 @@ describe("element creation timestamps", () => {
   it.each([
     { type: "rectangle", created: 123 },
     { type: "rectangle", created: null },
-    { type: "stickynote", created: 123 },
-    { type: "stickynote", created: null },
   ] as const)(
     "preserves $type created=$created through capture, edits, and creation undo/redo",
     ({ type, created }) => {

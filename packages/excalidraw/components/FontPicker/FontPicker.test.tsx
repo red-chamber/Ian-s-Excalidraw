@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import { FONT_FAMILY, KEYS } from "@excalidraw/common";
-import { Scene, updateStickyNoteLayout } from "@excalidraw/element";
+import { Scene } from "@excalidraw/element";
 import { CaptureUpdateAction } from "@excalidraw/history";
 
 import type { FontMetadata } from "@excalidraw/common";
@@ -279,52 +279,6 @@ describe("FontPicker", () => {
     );
     expect(API.getElement(text).y).toBe(300);
     expect(API.getElement(rectangle).x).toBe(350);
-  });
-
-  it("restores the font size a preview refitted on a sticky note", async () => {
-    const { queryByTestId } = await render(<Excalidraw />);
-    const note = API.createElement({
-      type: "stickynote",
-      id: "note",
-      width: 250,
-      height: 250,
-      baseHeight: 250,
-      boundElements: [{ type: "text", id: "label" }],
-    });
-    const label = API.createElement({
-      type: "text",
-      id: "label",
-      containerId: note.id,
-      text: "one\ntwo\nthree\nfour\nfive\nsix\nseven",
-      fontSize: 28,
-      textAlign: "center",
-      verticalAlign: "middle",
-    });
-    API.setElements([note, label]);
-    act(() => {
-      updateStickyNoteLayout(API.getElement(note), h.app.scene, {
-        renderEnvironment: h.app.renderEnvironment,
-      });
-    });
-    API.setSelectedElements([API.getElement(note)]);
-    const { fontFamily, fontSize } = API.getElement(label);
-
-    const trigger = queryByTestId("font-family-show-fonts")!;
-    fireEvent.click(trigger);
-    fireEvent.mouseMove(
-      (await screen.findByText("Lilita One")).closest("button")!,
-    );
-    await waitFor(() =>
-      expect(API.getElement(label).fontFamily).toBe(FONT_FAMILY["Lilita One"]),
-    );
-    expect(API.getElement(label).fontSize).not.toBe(fontSize);
-
-    fireEvent.click(trigger);
-
-    await waitFor(() =>
-      expect(API.getElement(label).fontFamily).toBe(fontFamily),
-    );
-    expect(API.getElement(label).fontSize).toBe(fontSize);
   });
 
   it("lets a font be undone which was picked after a font repair landed on its preview", async () => {

@@ -1,14 +1,13 @@
 import {
-  computeBucketFillPolygon,
   mergeLegacyShapeFills,
 } from "@excalidraw/element";
 import {
   pointFrom,
-  type GlobalPoint,
   type LocalPoint,
   type Radians,
 } from "@excalidraw/math";
 
+import { actionChangeBackgroundOpacity } from "../actions/actionProperties";
 import { Excalidraw } from "../index";
 import { getResizeEdgeGuides } from "../resizeEdgeGuides";
 import { exportScene } from "../scene/export";
@@ -72,7 +71,7 @@ it.each([false, true])(
   },
 );
 
-it("paints the original shape and edits stroke and background opacity independently", async () => {
+it("edits stroke and background opacity independently", async () => {
   await render(<Excalidraw UIOptions={{ shapeTextOnly: true }} />);
   const { app } = window.h;
   const rectangle = API.createElement({
@@ -83,19 +82,14 @@ it("paints the original shape and edits stroke and background opacity independen
     height: 110,
     opacity: 80,
     strokeColor: "#222222",
-    backgroundColor: "transparent",
+    backgroundColor: "#e03131",
+    fillStyle: "solid",
     roundness: null,
   });
   API.setElements([rectangle]);
-  API.setAppState({
-    currentItemBackgroundColor: "#e03131",
-    currentItemFillStyle: "solid",
-    currentItemOpacity: 50,
-  });
+  API.setSelectedElements([rectangle]);
+  act(() => app.actionManager.executeAction(actionChangeBackgroundOpacity, "contextMenu", 50));
   const mouse = new Pointer("mouse");
-  act(() => app.setActiveTool({ type: "bucketfill" }));
-  mouse.clickAt(100, 100);
-
   expect(app.scene.getNonDeletedElements()).toHaveLength(1);
   expect(app.scene.getNonDeletedElement(rectangle.id)).toMatchObject({
     opacity: 80,
@@ -141,22 +135,11 @@ it("folds old paint only when it covers the whole matching shape", () => {
     opacity: 80,
     roundness: null,
   });
-  const region = computeBucketFillPolygon({
-    point: pointFrom<GlobalPoint>(100, 100),
-    elements: [rectangle],
-    elementsMap: new Map([[rectangle.id, rectangle]]),
-  });
-  if (!region.ok) {
-    throw new Error(region.reason);
-  }
-  const [first] = region.scenePoints;
-  const points = region.scenePoints.map(([x, y]) =>
-    pointFrom<LocalPoint>(x - first[0], y - first[1]),
-  );
+  const points = [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(170, 0), pointFrom<LocalPoint>(170, 110), pointFrom<LocalPoint>(0, 110), pointFrom<LocalPoint>(0, 0)];
   const paint = API.createElement({
     type: "line",
-    x: first[0],
-    y: first[1],
+    x: rectangle.x,
+    y: rectangle.y,
     points,
     polygon: true,
     strokeColor: "transparent",

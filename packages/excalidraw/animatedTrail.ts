@@ -1,11 +1,11 @@
-import { LaserPointer } from "@excalidraw/laser-pointer";
+import { StrokeTrail } from "@excalidraw/stroke-trail";
 import {
   SVG_NS,
   getSvgPathFromStroke,
   sceneCoordsToViewportCoords,
 } from "@excalidraw/common";
 
-import type { LaserPointerOptions } from "@excalidraw/laser-pointer";
+import type { StrokeTrailOptions } from "@excalidraw/stroke-trail";
 
 import { AnimationController } from "./renderer/animation";
 
@@ -28,8 +28,8 @@ export interface AnimatedTrailOptions {
 }
 
 export class AnimatedTrail implements Trail {
-  private currentTrail?: LaserPointer;
-  private pastTrails: LaserPointer[] = [];
+  private currentTrail?: StrokeTrail;
+  private pastTrails: StrokeTrail[] = [];
 
   private container?: SVGSVGElement;
   private trailElement: SVGPathElement;
@@ -40,7 +40,7 @@ export class AnimatedTrail implements Trail {
 
   constructor(
     protected app: App,
-    private options: Partial<LaserPointerOptions> &
+    private options: Partial<StrokeTrailOptions> &
       Partial<AnimatedTrailOptions>,
   ) {
     this.key = `animated-trail-${AnimatedTrail.counter++}`;
@@ -60,18 +60,6 @@ export class AnimatedTrail implements Trail {
 
   get hasCurrentTrail() {
     return !!this.currentTrail;
-  }
-
-  hasLastPoint(x: number, y: number) {
-    if (this.currentTrail) {
-      const len = this.currentTrail.originalPoints.length;
-      return (
-        this.currentTrail.originalPoints[len - 1][0] === x &&
-        this.currentTrail.originalPoints[len - 1][1] === y
-      );
-    }
-
-    return false;
   }
 
   private cleanup() {
@@ -116,7 +104,7 @@ export class AnimatedTrail implements Trail {
   }
 
   startPath(x: number, y: number) {
-    this.currentTrail = new LaserPointer(this.options);
+    this.currentTrail = new StrokeTrail(this.options);
 
     this.currentTrail.addPoint([x, y, performance.now()]);
 
@@ -205,7 +193,7 @@ export class AnimatedTrail implements Trail {
     return true;
   }
 
-  private drawTrail(trail: LaserPointer, state: AppState): string {
+  private drawTrail(trail: StrokeTrail, state: AppState): string {
     const _stroke = trail
       .getStrokeOutline(trail.options.size / state.zoom.value)
       .map(([x, y]) => {

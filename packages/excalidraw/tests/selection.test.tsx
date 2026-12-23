@@ -1524,7 +1524,7 @@ describe("app.selection", () => {
 
   it("ends the cropping and deactivates the embed of what it deselects", () => {
     const image = API.createElement({ type: "image" });
-    const embed = API.createElement({ type: "embeddable", x: 300 });
+    const embed = API.createElement({ type: "iframe", x: 300 });
     const other = API.createElement({ type: "rectangle", x: 600 });
     API.setElements([image, embed, other]);
 
@@ -1536,11 +1536,11 @@ describe("app.selection", () => {
     expect(h.state.croppingElementId).toBe(null);
 
     API.setSelectedElements([embed]);
-    API.setAppState({ activeEmbeddable: { element: embed, state: "active" } });
+    API.setAppState({ activeIframe: { element: embed, state: "active" } });
     act(() => h.app.selection.add(other));
-    expect(h.state.activeEmbeddable?.element.id).toBe(embed.id);
+    expect(h.state.activeIframe?.element.id).toBe(embed.id);
     act(() => h.app.selection.remove(embed));
-    expect(h.state.activeEmbeddable).toBe(null);
+    expect(h.state.activeIframe).toBe(null);
   });
 
   it("ends text editing (after the event), submitting the text, unless selecting the edited text", async () => {
@@ -1642,10 +1642,7 @@ describe("transform handles", () => {
 
 describe("selection element", () => {
   it("create selection element on pointer down", async () => {
-    const { getByToolName, container } = await render(<Excalidraw />);
-    // select tool
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
+    const { container } = await render(<Excalidraw />);
 
     const canvas = container.querySelector("canvas.interactive")!;
     fireEvent.pointerDown(canvas, { clientX: 60, clientY: 100 });
@@ -1663,10 +1660,7 @@ describe("selection element", () => {
   });
 
   it("resize selection element on pointer move", async () => {
-    const { getByToolName, container } = await render(<Excalidraw />);
-    // select tool
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
+    const { container } = await render(<Excalidraw />);
 
     const canvas = container.querySelector("canvas.interactive")!;
     fireEvent.pointerDown(canvas, { clientX: 60, clientY: 100 });
@@ -1686,10 +1680,7 @@ describe("selection element", () => {
   });
 
   it("remove selection element on pointer up", async () => {
-    const { getByToolName, container } = await render(<Excalidraw />);
-    // select tool
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
+    const { container } = await render(<Excalidraw />);
 
     const canvas = container.querySelector("canvas.interactive")!;
     fireEvent.pointerDown(canvas, { clientX: 60, clientY: 100 });
@@ -1730,8 +1721,6 @@ describe("select single element on the scene", () => {
       });
     }
 
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
     // click on a line on the rectangle
     fireEvent.pointerDown(canvas, { clientX: 45, clientY: 20 });
     fireEvent.pointerUp(canvas);
@@ -1763,8 +1752,6 @@ describe("select single element on the scene", () => {
       });
     }
 
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
     // click on a line on the rectangle
     fireEvent.pointerDown(canvas, { clientX: 45, clientY: 20 });
     fireEvent.pointerUp(canvas);
@@ -1796,8 +1783,6 @@ describe("select single element on the scene", () => {
       });
     }
 
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
     // click on a line on the rectangle
     fireEvent.pointerDown(canvas, { clientX: 45, clientY: 20 });
     fireEvent.pointerUp(canvas);
@@ -1842,8 +1827,6 @@ describe("select single element on the scene", () => {
       9
     */
 
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
     // click on a line on the arrow
     fireEvent.pointerDown(canvas, { clientX: 40, clientY: 40 });
     // (up where it went down, as a click is: the hover that follows the
@@ -1889,8 +1872,6 @@ describe("select single element on the scene", () => {
       9
     */
 
-    const tool = getByToolName("selection");
-    fireEvent.click(tool);
     // click on a line on the arrow
     fireEvent.pointerDown(canvas, { clientX: 40, clientY: 40 });
     // (up where it went down, as a click is: the hover that follows the
@@ -1917,17 +1898,11 @@ describe("tool locking & selection", () => {
     for (const value of Object.keys(TOOLS) as (keyof typeof TOOLS)[]) {
       if (
         value !== "image" &&
-        value !== "selection" &&
         value !== "lasso" &&
         value !== "eraser" &&
         value !== "arrow" &&
-        value !== "hand" &&
-        value !== "laser" &&
         // no top-level toolbar button (rendered in the extra-tools dropdown)
-        value !== "frame" &&
-        value !== "embeddable" &&
-        value !== "autoshape" &&
-        value !== "bucketfill"
+        value !== "frame"
       ) {
         const element = UI.createElement(value);
         expect(h.state.selectedElementIds[element.id]).not.toBe(true);

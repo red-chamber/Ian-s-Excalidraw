@@ -1,10 +1,5 @@
 import React from "react";
-import {
-  queryByText,
-  fireEvent,
-  queryByTestId,
-  waitFor,
-} from "@testing-library/react";
+import { queryByText, fireEvent, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
 import { pointFrom } from "@excalidraw/math";
 
@@ -52,7 +47,7 @@ import {
   actionSendToBack,
 } from "../actions";
 import { createUndoAction, createRedoAction } from "../actions/actionHistory";
-import { actionToggleViewMode } from "../actions/actionToggleViewMode";
+
 import * as StaticScene from "../renderer/staticScene";
 import { getDefaultAppState } from "../appState";
 import { Excalidraw } from "../index";
@@ -607,15 +602,11 @@ describe("history", () => {
         <Excalidraw
           initialData={{
             elements: [API.createElement({ type: "rectangle", id: "A" })],
-            appState: {
-              zenModeEnabled: true,
-            },
           }}
         />,
       );
 
       await waitFor(() => {
-        expect(h.state.zenModeEnabled).toBe(true);
         expect(h.elements).toEqual([expect.objectContaining({ id: "A" })]);
         expect(h.history.isUndoStackEmpty).toBeTruthy();
       });
@@ -726,52 +717,6 @@ describe("history", () => {
       ]);
     });
 
-    it("should create new history entry on embeddable link drag&drop", async () => {
-      await render(<Excalidraw handleKeyboardGlobally={true} />);
-
-      const link = "https://www.youtube.com/watch?v=gkGMXY0wekg";
-      await API.drop([
-        {
-          kind: "string",
-          value: link,
-          type: MIME_TYPES.text,
-        },
-      ]);
-
-      await waitFor(() => {
-        expect(API.getUndoStack().length).toBe(1);
-        expect(API.getRedoStack().length).toBe(0);
-        expect(h.elements).toEqual([
-          expect.objectContaining({
-            type: "embeddable",
-            link,
-          }),
-        ]);
-      });
-
-      Keyboard.undo();
-      expect(API.getUndoStack().length).toBe(0);
-      expect(API.getRedoStack().length).toBe(1);
-      expect(h.elements).toEqual([
-        expect.objectContaining({
-          type: "embeddable",
-          link,
-          isDeleted: true,
-        }),
-      ]);
-
-      Keyboard.redo();
-      expect(API.getUndoStack().length).toBe(1);
-      expect(API.getRedoStack().length).toBe(0);
-      expect(h.elements).toEqual([
-        expect.objectContaining({
-          type: "embeddable",
-          link,
-          isDeleted: false,
-        }),
-      ]);
-    });
-
     const setupImageTest = () =>
       _setupImageTest([DEER_IMAGE_DIMENSIONS, SMILEY_IMAGE_DIMENSIONS]);
 
@@ -861,55 +806,6 @@ describe("history", () => {
       );
 
       await assertImageTest();
-    });
-
-    it("should create new history entry on embeddable link paste", async () => {
-      await render(
-        <Excalidraw autoFocus={true} handleKeyboardGlobally={true} />,
-      );
-
-      const link = "https://www.youtube.com/watch?v=gkGMXY0wekg";
-
-      document.dispatchEvent(
-        createPasteEvent({
-          types: {
-            "text/plain": link,
-          },
-        }),
-      );
-
-      await waitFor(() => {
-        expect(API.getUndoStack().length).toBe(1);
-        expect(API.getRedoStack().length).toBe(0);
-        expect(h.elements).toEqual([
-          expect.objectContaining({
-            type: "embeddable",
-            link,
-          }),
-        ]);
-      });
-
-      Keyboard.undo();
-      expect(API.getUndoStack().length).toBe(0);
-      expect(API.getRedoStack().length).toBe(1);
-      expect(h.elements).toEqual([
-        expect.objectContaining({
-          type: "embeddable",
-          link,
-          isDeleted: true,
-        }),
-      ]);
-
-      Keyboard.redo();
-      expect(API.getUndoStack().length).toBe(1);
-      expect(API.getRedoStack().length).toBe(0);
-      expect(h.elements).toEqual([
-        expect.objectContaining({
-          type: "embeddable",
-          link,
-          isDeleted: false,
-        }),
-      ]);
     });
 
     it("should support appstate name or viewBackgroundColor change", async () => {
@@ -2133,129 +2029,6 @@ describe("history", () => {
           ]),
         );
       });
-    });
-
-    it("should disable undo/redo buttons when stacks empty", async () => {
-      const { container } = await render(
-        <Excalidraw
-          initialData={{
-            elements: [API.createElement({ type: "rectangle", id: "A" })],
-          }}
-        />,
-      );
-
-      const undoAction = createUndoAction(h.history);
-      const redoAction = createRedoAction(h.history);
-
-      await waitFor(() => {
-        expect(h.elements).toEqual([expect.objectContaining({ id: "A" })]);
-        expect(h.history.isUndoStackEmpty).toBeTruthy();
-        expect(h.history.isRedoStackEmpty).toBeTruthy();
-      });
-
-      const undoButton = queryByTestId(container, "button-undo");
-      const redoButton = queryByTestId(container, "button-redo");
-
-      expect(undoButton).toBeDisabled();
-      expect(redoButton).toBeDisabled();
-
-      const rectangle = UI.createElement("rectangle");
-      expect(h.elements).toEqual([
-        expect.objectContaining({ id: "A" }),
-        expect.objectContaining({ id: rectangle.id }),
-      ]);
-
-      expect(h.history.isUndoStackEmpty).toBeFalsy();
-      expect(h.history.isRedoStackEmpty).toBeTruthy();
-      expect(undoButton).not.toBeDisabled();
-      expect(redoButton).toBeDisabled();
-
-      API.executeAction(undoAction);
-
-      expect(h.history.isUndoStackEmpty).toBeTruthy();
-      expect(h.history.isRedoStackEmpty).toBeFalsy();
-      expect(undoButton).toBeDisabled();
-      expect(redoButton).not.toBeDisabled();
-
-      API.executeAction(redoAction);
-
-      expect(h.history.isUndoStackEmpty).toBeFalsy();
-      expect(h.history.isRedoStackEmpty).toBeTruthy();
-      expect(undoButton).not.toBeDisabled();
-      expect(redoButton).toBeDisabled();
-    });
-
-    it("remounting undo/redo buttons should initialize undo/redo state correctly", async () => {
-      const { container } = await render(
-        <Excalidraw
-          initialData={{
-            elements: [API.createElement({ type: "rectangle", id: "A" })],
-          }}
-        />,
-      );
-
-      const undoAction = createUndoAction(h.history);
-
-      await waitFor(() => {
-        expect(h.elements).toEqual([expect.objectContaining({ id: "A" })]);
-        expect(h.history.isUndoStackEmpty).toBeTruthy();
-        expect(h.history.isRedoStackEmpty).toBeTruthy();
-      });
-
-      expect(queryByTestId(container, "button-undo")).toBeDisabled();
-      expect(queryByTestId(container, "button-redo")).toBeDisabled();
-
-      // testing undo button
-      // -----------------------------------------------------------------------
-
-      const rectangle = UI.createElement("rectangle");
-      expect(h.elements).toEqual([
-        expect.objectContaining({ id: "A" }),
-        expect.objectContaining({ id: rectangle.id }),
-      ]);
-
-      expect(h.history.isUndoStackEmpty).toBeFalsy();
-      expect(h.history.isRedoStackEmpty).toBeTruthy();
-      expect(queryByTestId(container, "button-undo")).not.toBeDisabled();
-      expect(queryByTestId(container, "button-redo")).toBeDisabled();
-
-      API.executeAction(actionToggleViewMode);
-      expect(h.state.viewModeEnabled).toBe(true);
-
-      expect(queryByTestId(container, "button-undo")).toBeNull();
-      expect(queryByTestId(container, "button-redo")).toBeNull();
-
-      API.executeAction(actionToggleViewMode);
-      expect(h.state.viewModeEnabled).toBe(false);
-
-      await waitFor(() => {
-        expect(queryByTestId(container, "button-undo")).not.toBeDisabled();
-        expect(queryByTestId(container, "button-redo")).toBeDisabled();
-      });
-
-      // testing redo button
-      // -----------------------------------------------------------------------
-
-      API.executeAction(undoAction);
-
-      expect(h.history.isUndoStackEmpty).toBeTruthy();
-      expect(h.history.isRedoStackEmpty).toBeFalsy();
-      expect(queryByTestId(container, "button-undo")).toBeDisabled();
-      expect(queryByTestId(container, "button-redo")).not.toBeDisabled();
-
-      API.executeAction(actionToggleViewMode);
-      expect(h.state.viewModeEnabled).toBe(true);
-
-      expect(queryByTestId(container, "button-undo")).toBeNull();
-      expect(queryByTestId(container, "button-redo")).toBeNull();
-
-      API.executeAction(actionToggleViewMode);
-      expect(h.state.viewModeEnabled).toBe(false);
-
-      expect(h.history.isUndoStackEmpty).toBeTruthy();
-      expect(h.history.isRedoStackEmpty).toBeFalsy();
-      expect(queryByTestId(container, "button-undo")).toBeDisabled();
-      expect(queryByTestId(container, "button-redo")).not.toBeDisabled();
     });
   });
 

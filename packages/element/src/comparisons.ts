@@ -2,22 +2,16 @@ import type { ElementOrToolType, ExcalidrawElement } from "./types";
 export const hasBackground = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "frame" ||
-  type === "stickynote" ||
   type === "iframe" ||
-  type === "embeddable" ||
   type === "ellipse" ||
   type === "diamond" ||
   type === "line" ||
-  type === "freedraw" ||
-  type === "autoshape" ||
-  // tool-only type; makes the `G` background shortcut work for bucket fill
-  type === "bucketfill";
+  type === "freedraw";
 
 export const hasFillStyle = (type: ElementOrToolType) =>
-  hasBackground(type) && type !== "stickynote" && type !== "frame";
+  hasBackground(type) && type !== "frame";
 
-export const hasTextInk = (type: ElementOrToolType) =>
-  type === "text" || type === "stickynote";
+export const hasTextInk = (type: ElementOrToolType) => type === "text";
 
 export const isShapeTextLabel = (element: ExcalidrawElement) =>
   element.type === "text" && !!element.shapeTextBox;
@@ -30,49 +24,39 @@ export const hasFixedTextInk = (element: ExcalidrawElement) =>
 export const hasStrokeColor = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "frame" ||
-  type === "stickynote" ||
   type === "ellipse" ||
   type === "diamond" ||
   type === "freedraw" ||
   type === "arrow" ||
   type === "line" ||
-  type === "text" ||
-  type === "embeddable" ||
-  type === "autoshape";
+  type === "text";
 
 export const hasStrokeWidth = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "iframe" ||
-  type === "embeddable" ||
   type === "ellipse" ||
   type === "diamond" ||
   type === "freedraw" ||
   type === "arrow" ||
-  type === "line" ||
-  type === "autoshape";
+  type === "line";
 
 export const hasStrokeStyle = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "iframe" ||
-  type === "embeddable" ||
   type === "ellipse" ||
   type === "diamond" ||
   type === "arrow" ||
-  type === "line" ||
-  type === "autoshape";
+  type === "line";
 
-export const hasRoughness = (type: ElementOrToolType) =>
-  hasStrokeStyle(type) || type === "stickynote";
+export const hasRoughness = (type: ElementOrToolType) => hasStrokeStyle(type);
 
 export const hasFreedrawMode = (type: ElementOrToolType) => type === "freedraw";
 
 export const canChangeRoundness = (type: ElementOrToolType) =>
   type === "rectangle" ||
   type === "iframe" ||
-  type === "embeddable" ||
   type === "line" ||
   type === "diamond" ||
-  type === "stickynote" ||
   type === "image";
 
 export const toolIsArrow = (type: ElementOrToolType) => type === "arrow";

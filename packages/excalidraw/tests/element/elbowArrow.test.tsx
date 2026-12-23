@@ -446,7 +446,7 @@ describe("elbow arrow ui", () => {
     expect(validateElbowPoints(arrow.points)).toBe(true);
 
     // follows the element, staying inside it where it was bound
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     mouse.reset();
     mouse.downAt(200, 80);
     mouse.moveTo(300, 180);
@@ -488,7 +488,7 @@ describe("elbow arrow ui", () => {
       return [[arrow.x + end[0], arrow.y + end[1]]];
     };
 
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     mouse.reset();
     mouse.downAt(240, 40);
     mouse.moveTo(250, 30);
@@ -754,7 +754,7 @@ describe("elbow arrow ui", () => {
       expect(arrow.endBinding?.elementId).toBe(from.id);
       expect(from.boundElements).toEqual([{ id: arrow.id, type: "arrow" }]);
 
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       const end = arrow.points[arrow.points.length - 1];
       mouse.reset();
       mouse.downAt(arrow.x + end[0], arrow.y + end[1]);
@@ -996,7 +996,7 @@ describe("elbow arrow ui", () => {
       expect(arrow.endBinding).toBe(null);
 
       // Starting a new drag from outside rect and moving back in orbit-binds rect
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.reset();
       mouse.downAt(380, 200);
       mouse.moveTo(260, 130);
@@ -1081,7 +1081,7 @@ describe("elbow arrow ui", () => {
       mouse.up();
       expect(arrow.endBinding).toBe(null);
 
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.reset();
       mouse.downAt(700, 160);
       mouse.moveTo(560, 160);
@@ -1130,7 +1130,7 @@ describe("elbow arrow ui", () => {
       API.setElements([outer, innerA, arrow]);
 
       // Drag the unbound end inside P -> binds inside P
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.reset();
       mouse.clickAt(240, 160);
       mouse.downAt(300, 160);
@@ -1207,7 +1207,7 @@ describe("elbow arrow ui", () => {
       }) as NonDeleted<ExcalidrawElbowArrowElement>;
       API.setElements([rectB, rectC, arrow]);
 
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.reset();
       mouse.clickAt(450, 160);
       mouse.downAt(186, 160);
@@ -1324,7 +1324,7 @@ describe("elbow arrow ui", () => {
       }) as NonDeleted<ExcalidrawElbowArrowElement>;
       API.setElements([outer, innerA, arrow]);
 
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.reset();
       mouse.clickAt(240, 160);
       mouse.downAt(186, 160);
@@ -1888,7 +1888,7 @@ describe("elbow arrow routes with one or two corners", () => {
     const arrow = connect(167.5);
 
     // the rectangle below the diamond's top: the corner would be inside it
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     mouse.reset();
     mouse.moveTo(60, 100);
     mouse.down();
@@ -1989,7 +1989,7 @@ describe("elbow arrow routes with one or two corners", () => {
 
     // a step down, the arrow is routed around the diamond, and the segment
     // above it is fixed at the rectangle's previous middle
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     mouse.reset();
     mouse.moveTo(0, 120);
     mouse.down();

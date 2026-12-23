@@ -274,7 +274,7 @@ describe("element locking", () => {
       locked: true,
     });
     API.setElements([text]);
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     mouse.doubleClickAt(text.x + 50, text.y + 50);
     const editor = await getTextEditor();
     expect(editor).not.toBe(null);
@@ -304,7 +304,7 @@ describe("element locking", () => {
 
     API.setElements([container, text]);
 
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     mouse.clickAt(container.x + 10, container.y + 10);
     Keyboard.withModifierKeys({ ctrl: true, shift: true }, () => {
       Keyboard.keyPress(KEYS.L);
@@ -344,7 +344,7 @@ describe("element locking", () => {
     });
     API.setElements([container, text]);
 
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     mouse.doubleClickAt(container.width / 2, container.height / 2);
 
     const editor = await getTextEditor();

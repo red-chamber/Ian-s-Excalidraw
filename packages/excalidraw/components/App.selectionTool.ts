@@ -33,7 +33,6 @@ import {
   isElbowArrow,
   isElementInFrame,
   isElementInGroup,
-  isEmbeddableElement,
   isFrameLikeElement,
   isImageElement,
   isInitializedImageElement,
@@ -41,7 +40,6 @@ import {
   isNonDeletedElement,
   isSelectedViaGroup,
   isShapeTextContainer,
-  isStickyNoteElement,
   isTextElement,
   LinearElementEditor,
   makeNextSelectedElementIds,
@@ -689,7 +687,7 @@ export class AppSelectionTool {
       // rotating
       isResizing: transformHandleType && transformHandleType !== "rotation",
       isRotating: transformHandleType === "rotation",
-      activeEmbeddable: null,
+      activeIframe: null,
     });
     const pointerCoords = pointerDownState.lastCoords;
     let [resizeX, resizeY] = getGridPoint(
@@ -754,18 +752,11 @@ export class AppSelectionTool {
       resizeSnapLines = snapLines;
     }
 
-    // images are proportional by default, and so is a sticky note's corner
-    // (its label's font ceiling scales with it); Shift frees them. A note's
-    // edges stay free by default — Shift constrains them like any shape.
+    // Images are proportional by default. Shift allows free resizing.
     const independentResize = !!this.app.props.UIOptions.shapeTextOnly;
     const proportionalByDefault =
-      (selectedElements.some(isImageElement) &&
-        (!independentResize || !selectedElements.some(isShapeTextContainer))) ||
-      (!independentResize &&
-        selectedElements.length === 1 &&
-        isStickyNoteElement(selectedElements[0]) &&
-        typeof transformHandleType === "string" &&
-        transformHandleType.length === 2);
+      selectedElements.some(isImageElement) &&
+      (!independentResize || !selectedElements.some(isShapeTextContainer));
 
     if (
       transformElements(
@@ -945,7 +936,7 @@ export class AppSelectionTool {
         selectedElements.length > 0 &&
         !pointerDownState.withCmdOrCtrl &&
         !this.app.state.editingTextElement &&
-        this.app.state.activeEmbeddable?.state !== "active"
+        this.app.state.activeIframe?.state !== "active"
       ) {
         const dragOffset = {
           x: pointerCoords.x - pointerDownState.drag.origin.x,
@@ -1233,8 +1224,7 @@ export class AppSelectionTool {
                 : null,
             showHyperlinkPopup:
               elementsWithinSelection.length === 1 &&
-              (elementsWithinSelection[0].link ||
-                isEmbeddableElement(elementsWithinSelection[0]))
+              elementsWithinSelection[0].link
                 ? "info"
                 : false,
           };
@@ -1351,7 +1341,6 @@ export class AppSelectionTool {
       (!element ||
         isShapeTextContainer(element) ||
         isTextElement(element) ||
-        isStickyNoteElement(element) ||
         isFrameLikeElement(element))
     );
   }
@@ -1552,10 +1541,7 @@ export class AppSelectionTool {
                 prevState,
                 this.app,
               ),
-              showHyperlinkPopup:
-                hitElement.link || isEmbeddableElement(hitElement)
-                  ? "info"
-                  : false,
+              showHyperlinkPopup: hitElement.link ? "info" : false,
             };
           });
         } else {
@@ -1623,7 +1609,7 @@ export class AppSelectionTool {
   clearSelection(hitElement: ExcalidrawElement | null): void {
     this.app.setState((prevState) => ({
       selectedElementIds: makeNextSelectedElementIds({}, prevState),
-      activeEmbeddable: null,
+      activeIframe: null,
       selectedGroupIds: {},
       // Continue editing the same group if the user selected a different
       // element from it
@@ -1636,7 +1622,7 @@ export class AppSelectionTool {
     }));
     this.app.setState({
       selectedElementIds: makeNextSelectedElementIds({}, this.app.state),
-      activeEmbeddable: null,
+      activeIframe: null,
       previousSelectedElementIds: this.app.state.selectedElementIds,
       selectedLinearElement: null,
     });

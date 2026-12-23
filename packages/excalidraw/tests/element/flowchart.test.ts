@@ -3,33 +3,34 @@ import { ROUNDNESS } from "@excalidraw/common";
 import {
   Scene,
   addNewNodes,
-  newStickyNoteElement,
+  newElement,
   isFlowchartNodeElement,
-  isStickyNoteElement,
 } from "@excalidraw/element";
 
 import type { AppState } from "../../types";
 
 describe("flowchart", () => {
-  it("creates connected sticky notes", () => {
-    const sticky = newStickyNoteElement({
-      type: "stickynote",
-      x: 100,
-      y: 100,
-      width: 240,
-      height: 260,
-      baseHeight: 220,
-      roundness: { type: ROUNDNESS.PROPORTIONAL_RADIUS },
-      roughness: 2,
-      backgroundColor: "#ffec99",
-      strokeColor: "#1e1e1e",
-      strokeWidth: 2,
-    });
-    const scene = new Scene([sticky], { skipValidation: true });
+  it("creates connected rectangles", () => {
+    const rectangle = {
+      ...newElement({
+        type: "rectangle",
+        x: 100,
+        y: 100,
+        width: 240,
+        height: 260,
+        roundness: { type: ROUNDNESS.PROPORTIONAL_RADIUS },
+        roughness: 2,
+        backgroundColor: "#ffec99",
+        strokeColor: "#1e1e1e",
+        strokeWidth: 2,
+      }),
+      type: "rectangle" as const,
+    };
+    const scene = new Scene([rectangle], { skipValidation: true });
     const {
       nodes: [nextNode, bindingArrow],
     } = addNewNodes(
-      sticky,
+      rectangle,
       {
         currentItemEndArrowhead: "arrow",
       } as AppState,
@@ -38,25 +39,23 @@ describe("flowchart", () => {
       1,
     );
 
-    expect(isFlowchartNodeElement(sticky)).toBe(true);
+    expect(isFlowchartNodeElement(rectangle)).toBe(true);
     expect(isFlowchartNodeElement(nextNode)).toBe(true);
-    expect(isStickyNoteElement(nextNode)).toBe(true);
     expect(nextNode).toMatchObject({
-      type: "stickynote",
-      x: sticky.x + sticky.width + 100,
-      y: sticky.y,
-      width: sticky.width,
-      height: sticky.height,
-      baseHeight: sticky.baseHeight,
-      roundness: sticky.roundness,
-      roughness: sticky.roughness,
-      backgroundColor: sticky.backgroundColor,
-      strokeColor: sticky.strokeColor,
-      strokeWidth: sticky.strokeWidth,
+      type: "rectangle",
+      x: rectangle.x + rectangle.width + 100,
+      y: rectangle.y,
+      width: rectangle.width,
+      height: rectangle.height,
+      roundness: rectangle.roundness,
+      roughness: rectangle.roughness,
+      backgroundColor: rectangle.backgroundColor,
+      strokeColor: rectangle.strokeColor,
+      strokeWidth: rectangle.strokeWidth,
     });
     expect(bindingArrow).toMatchObject({
       type: "arrow",
-      startBinding: { elementId: sticky.id },
+      startBinding: { elementId: rectangle.id },
       endBinding: { elementId: nextNode.id },
     });
   });

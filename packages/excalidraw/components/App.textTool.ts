@@ -213,7 +213,7 @@ export class AppTextTool {
    * finger never hovers (its last move is where it lifted), and the
    * affordance a press armed is cleared when the press resolves or is
    * canceled. The cursor is left to viewport navigation (space/wheel
-   * panning, a scrollbar drag, the hand tool), as on pointermove.
+   * panning or a scrollbar drag), as on pointermove.
    */
   refresh = (modifiers: Modifiers = this.lastModifiers) => {
     const pointer = this.app.lastPointerMoveEvent;

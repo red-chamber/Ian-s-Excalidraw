@@ -14,9 +14,8 @@ import { ElementSelectionModeButton } from "./ElementSelectionSidebar";
 import { ToolPopover } from "./ToolPopover";
 import {
   EraserToolButton,
-  FreedrawToolPopover,
-  HandToolButton,
-  SelectionToolPopover,
+  FreedrawToolButton,
+  LassoToolButton,
   ToolbarToolButton,
   TOOLS,
 } from "./Tools";
@@ -25,19 +24,14 @@ import "./ToolIcon.scss";
 import "./MobileToolbar.scss";
 
 import type { CustomizableToolbarTool } from "../toolbarPreferences";
-import type { AppClassProperties, UIAppState } from "../types";
+import type { AppClassProperties } from "../types";
 import type { ToolbarToolType } from "./Tools";
 
 const SHAPES = ["rectangle", "diamond", "ellipse"] as const;
 const LINEAR_TOOLS = ["arrow", "line"] as const;
 const RESPONSIVE_TOOLS = ["text", "image", "frame"] as const;
 
-type MobileToolbarProps = {
-  app: AppClassProperties;
-  setAppState: React.Component<any, UIAppState>["setState"];
-};
-
-export const MobileToolbar = ({ app, setAppState }: MobileToolbarProps) => {
+export const MobileToolbar = ({ app }: { app: AppClassProperties }) => {
   const { activeTool, toolbarHiddenTools, toolbarPinnedTools } = app.state;
   const [lastShape, setLastShape] =
     useState<typeof SHAPES[number]>("rectangle");
@@ -76,10 +70,9 @@ export const MobileToolbar = ({ app, setAppState }: MobileToolbarProps) => {
   const buttonWidth = 36;
   const gap = 4;
   const baseSlots = [
-    shown("hand"),
-    shown("selection") || shown("lasso"),
+    shown("lasso"),
     !!app.props.UIOptions.shapeTextOnly,
-    shown("freedraw") || shown("autoshape"),
+    shown("freedraw"),
     shown("eraser"),
     !!displayedShape,
     !!displayedLinearTool,
@@ -87,7 +80,7 @@ export const MobileToolbar = ({ app, setAppState }: MobileToolbarProps) => {
   ].filter(Boolean).length;
   const remainingSlots =
     Math.floor((toolbarWidth + gap) / (buttonWidth + gap)) - baseSlots;
-  const defaultMoreTools = getDefaultMoreTools("mobile", null);
+  const defaultMoreTools = getDefaultMoreTools("mobile");
   const eligibleResponsiveTools = [...RESPONSIVE_TOOLS, ...defaultMoreTools];
   const responsiveTools = [
     ...new Set([
@@ -106,9 +99,6 @@ export const MobileToolbar = ({ app, setAppState }: MobileToolbarProps) => {
     ...eligibleResponsiveTools.filter(
       (type) => !visibleResponsiveTools.includes(type),
     ),
-    ...(!toolbarPinnedTools.includes("autoshape")
-      ? ["autoshape" as const]
-      : []),
   ];
 
   const toolProps = { app, activeTool };
@@ -121,10 +111,9 @@ export const MobileToolbar = ({ app, setAppState }: MobileToolbarProps) => {
         }
       }}
     >
-      {shown("hand") && <HandToolButton {...toolProps} hideKeyBinding />}
-      <SelectionToolPopover {...toolProps} setAppState={setAppState} />
       {app.props.UIOptions.shapeTextOnly && <ElementSelectionModeButton />}
-      <FreedrawToolPopover {...toolProps} />
+      {shown("lasso") && <LassoToolButton {...toolProps} hideShortcut />}
+      {shown("freedraw") && <FreedrawToolButton {...toolProps} hideShortcut />}
       {shown("eraser") && <EraserToolButton {...toolProps} hideShortcut />}
 
       {displayedShape && (
@@ -175,12 +164,7 @@ export const MobileToolbar = ({ app, setAppState }: MobileToolbarProps) => {
         <ToolbarToolButton key={type} type={type} {...toolProps} hideShortcut />
       ))}
 
-      <ExtraToolsDropdown
-        app={app}
-        activeTool={activeTool}
-        tools={moreTools}
-        alsoOnToolbar={shown("autoshape") ? ["autoshape"] : []}
-      />
+      <ExtraToolsDropdown app={app} activeTool={activeTool} tools={moreTools} />
     </div>
   );
 };

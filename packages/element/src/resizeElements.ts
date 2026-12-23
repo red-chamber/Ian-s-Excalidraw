@@ -10,7 +10,6 @@ import {
 import {
   MIN_FONT_SIZE,
   SHIFT_LOCKING_ANGLE,
-  STICKY_NOTE_MIN_SIZE,
   rescalePoints,
   getFontString,
 } from "@excalidraw/common";
@@ -69,16 +68,10 @@ import {
   isFreeDrawElement,
   isImageElement,
   isLinearElement,
-  isStickyNoteElement,
   isTextElement,
 } from "./typeChecks";
 
 import { isInGroup } from "./groups";
-import {
-  getStickyNoteMinSize,
-  getStickyNoteResizeIntent,
-  updateStickyNoteLayout,
-} from "./stickyNote";
 
 import type { RenderEnvironment } from "./renderEnvironment";
 
@@ -889,17 +882,8 @@ export const resizeSingleElement = (
 
   const elementsMap = scene.getNonDeletedElementsMap();
   const boundTextElement = getBoundTextElement(latestElement, elementsMap);
-  const isResizingStickyNote = isStickyNoteElement(latestElement);
   let minSize: { width: number; height: number } | undefined;
-  if (isResizingStickyNote) {
-    // A note must fit one line at its label's font ceiling.
-    minSize = boundTextElement
-      ? getStickyNoteMinSize({
-          fontSize: boundTextElement.baseFontSize ?? boundTextElement.fontSize,
-          fontFamily: boundTextElement.fontFamily,
-        })
-      : { width: STICKY_NOTE_MIN_SIZE, height: STICKY_NOTE_MIN_SIZE };
-  } else if (
+  if (
     boundTextElement &&
     !boundTextElement.shapeTextBox &&
     !shouldMaintainAspectRatio
@@ -932,11 +916,7 @@ export const resizeSingleElement = (
   }
 
   let boundTextFont: { fontSize?: number } = {};
-  if (
-    boundTextElement &&
-    !boundTextElement.shapeTextBox &&
-    !isResizingStickyNote
-  ) {
+  if (boundTextElement && !boundTextElement.shapeTextBox) {
     const stateOfBoundTextElementAtResize = originalElementsMap.get(
       boundTextElement.id,
     ) as typeof boundTextElement | undefined;
@@ -1091,37 +1071,20 @@ export const resizeSingleElement = (
       isDragging: false,
     });
 
-    if (isStickyNoteElement(latestElement)) {
-      updateStickyNoteLayout(latestElement, scene, {
-        ...getStickyNoteResizeIntent(
-          latestElement,
-          originalElementsMap,
-          handleDirection,
-          {
-            proportional: shouldMaintainAspectRatio,
-            fromCenter: shouldResizeFromCenter,
-          },
-        ),
-        // the arrow pass below is this function's — keep it single
-        bindings: false,
-        renderEnvironment,
+    if (boundTextElement && boundTextFont != null) {
+      scene.mutateElement(boundTextElement, {
+        fontSize: boundTextFont.fontSize,
       });
-    } else {
-      if (boundTextElement && boundTextFont != null) {
-        scene.mutateElement(boundTextElement, {
-          fontSize: boundTextFont.fontSize,
-        });
-      }
-      handleBindTextResize(
-        latestElement,
-        scene,
-        handleDirection,
-        shouldMaintainAspectRatio,
-        shouldResizeFromCenter,
-        flipFactorY < 0,
-        renderEnvironment,
-      );
     }
+    handleBindTextResize(
+      latestElement,
+      scene,
+      handleDirection,
+      shouldMaintainAspectRatio,
+      shouldResizeFromCenter,
+      flipFactorY < 0,
+      renderEnvironment,
+    );
 
     if (isEllipseArcElement(latestElement)) {
       flipBindingsToElement(
@@ -1666,12 +1629,7 @@ export const resizeMultipleElements = (
         getBoundTextElementId(orig) ?? "",
       ) as ExcalidrawTextElementWithContainer | undefined;
 
-      // sticky notes derive their label's size from the layout below
-      if (
-        boundTextElement &&
-        !boundTextElement.shapeTextBox &&
-        !isStickyNoteElement(orig)
-      ) {
+      if (boundTextElement && !boundTextElement.shapeTextBox) {
         if (keepAspectRatio) {
           const newFontSize = boundTextElement.fontSize * scale;
           if (newFontSize < MIN_FONT_SIZE) {
@@ -1706,38 +1664,19 @@ export const resizeMultipleElements = (
     } of elementsAndUpdates) {
       scene.mutateElement(element, update);
 
-      if (isStickyNoteElement(element)) {
-        // the content correction runs before the (single) arrow pass, which
-        // must still skip arrows resized in the same gesture
-        updateStickyNoteLayout(element, scene, {
-          ...getStickyNoteResizeIntent(
-            element,
-            originalElementsMap,
-            handleDirection,
-            {
-              proportional: keepAspectRatio,
-              fromCenter: shouldResizeFromCenter,
-              flip: flipByX || flipByY,
-            },
-          ),
-          bindings: { simultaneouslyUpdated: elementsToUpdate },
-          renderEnvironment,
-        });
-      } else {
-        if (isEllipseArcElement(element)) {
-          flipBindingsToElement(
-            element,
-            flipByX,
-            flipByY,
-            scene,
-            originalElementsMap,
-          );
-        }
-        updateBoundElements(element, scene, {
-          simultaneouslyUpdated: elementsToUpdate,
-          renderEnvironment,
-        });
+      if (isEllipseArcElement(element)) {
+        flipBindingsToElement(
+          element,
+          flipByX,
+          flipByY,
+          scene,
+          originalElementsMap,
+        );
       }
+      updateBoundElements(element, scene, {
+        simultaneouslyUpdated: elementsToUpdate,
+        renderEnvironment,
+      });
 
       if (isBindingElement(element)) {
         if (element.startBinding) {
@@ -1763,11 +1702,7 @@ export const resizeMultipleElements = (
           flipByY,
           renderEnvironment,
         );
-      } else if (
-        boundTextElement &&
-        boundTextFontSize &&
-        !isStickyNoteElement(element)
-      ) {
+      } else if (boundTextElement && boundTextFontSize) {
         scene.mutateElement(boundTextElement, {
           fontSize: boundTextFontSize,
           angle: isLinearElement(element)

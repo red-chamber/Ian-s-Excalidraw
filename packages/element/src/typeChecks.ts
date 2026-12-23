@@ -9,7 +9,6 @@ import { isPartialEllipseArc } from "./ellipseArc";
 import type {
   ExcalidrawElement,
   ExcalidrawTextElement,
-  ExcalidrawEmbeddableElement,
   ExcalidrawLinearElement,
   ExcalidrawBindableElement,
   ExcalidrawEllipseArcElement,
@@ -23,14 +22,12 @@ import type {
   ExcalidrawFrameLikeElement,
   ExcalidrawElementType,
   ExcalidrawIframeElement,
-  ExcalidrawIframeLikeElement,
   ExcalidrawMagicFrameElement,
   ExcalidrawArrowElement,
   ExcalidrawElbowArrowElement,
   ExcalidrawLineElement,
   ExcalidrawFlowchartNodeElement,
   ExcalidrawLinearElementSubType,
-  ExcalidrawStickyNoteElement,
 } from "./types";
 import type { ElementOrToolType } from "./types";
 
@@ -46,36 +43,16 @@ export const isImageElement = <T extends ExcalidrawElement>(
   return !!element && element.type === "image";
 };
 
-export const isEmbeddableElement = <T extends ExcalidrawElement>(
-  element: T | null | undefined,
-): element is T & ExcalidrawEmbeddableElement => {
-  return !!element && element.type === "embeddable";
-};
-
 export const isIframeElement = <T extends ExcalidrawElement>(
   element: T | null,
 ): element is T & ExcalidrawIframeElement => {
   return !!element && element.type === "iframe";
 };
 
-export const isIframeLikeElement = <T extends ExcalidrawElement>(
-  element: T | null,
-): element is T & ExcalidrawIframeLikeElement => {
-  return (
-    !!element && (element.type === "iframe" || element.type === "embeddable")
-  );
-};
-
 export const isTextElement = <T extends ExcalidrawElement>(
   element: T | null,
 ): element is T & ExcalidrawTextElement => {
   return element != null && element.type === "text";
-};
-
-export const isStickyNoteElement = <T extends ExcalidrawElement>(
-  element: T | null | undefined,
-): element is T & ExcalidrawStickyNoteElement => {
-  return element != null && element.type === "stickynote";
 };
 
 export const isFrameElement = <T extends ExcalidrawElement>(
@@ -206,12 +183,10 @@ export const isBindableElement = <T extends ExcalidrawElement>(
     element != null &&
     (!element.locked || includeLocked === true) &&
     (element.type === "rectangle" ||
-      element.type === "stickynote" ||
       element.type === "diamond" ||
       element.type === "ellipse" ||
       element.type === "image" ||
       element.type === "iframe" ||
-      element.type === "embeddable" ||
       element.type === "frame" ||
       element.type === "magicframe" ||
       (element.type === "text" && !element.containerId))
@@ -224,11 +199,9 @@ export const isRectanguloidElement = <T extends ExcalidrawElement>(
   return (
     element != null &&
     (element.type === "rectangle" ||
-      element.type === "stickynote" ||
       element.type === "diamond" ||
       element.type === "image" ||
       element.type === "iframe" ||
-      element.type === "embeddable" ||
       element.type === "frame" ||
       element.type === "magicframe" ||
       (element.type === "text" && !element.containerId))
@@ -243,11 +216,9 @@ export const isRectangularElement = <T extends ExcalidrawElement>(
   return (
     element != null &&
     (element.type === "rectangle" ||
-      element.type === "stickynote" ||
       element.type === "image" ||
       element.type === "text" ||
       element.type === "iframe" ||
-      element.type === "embeddable" ||
       element.type === "frame" ||
       element.type === "magicframe" ||
       element.type === "freedraw")
@@ -261,8 +232,7 @@ export const isTextBindableContainer = <T extends ExcalidrawElement>(
   return (
     element != null &&
     (!element.locked || includeLocked === true) &&
-    (element.type === "rectangle" ||
-      element.type === "stickynote" ||
+    ((element.type === "rectangle" && !element.table) ||
       element.type === "diamond" ||
       element.type === "ellipse" ||
       isArrowElement(element))
@@ -280,9 +250,7 @@ export const isExcalidrawElement = (
     case "text":
     case "diamond":
     case "rectangle":
-    case "stickynote":
     case "iframe":
-    case "embeddable":
     case "ellipse":
     case "arrow":
     case "freedraw":
@@ -305,7 +273,6 @@ export const isFlowchartNodeElement = <T extends ExcalidrawElement>(
 ): element is T & ExcalidrawFlowchartNodeElement => {
   return (
     element.type === "rectangle" ||
-    element.type === "stickynote" ||
     element.type === "ellipse" ||
     element.type === "diamond"
   );
@@ -337,16 +304,10 @@ export const isArrowBoundToElement = (element: ExcalidrawArrowElement) => {
 };
 
 export const isUsingAdaptiveRadius = (type: string) =>
-  type === "rectangle" ||
-  type === "embeddable" ||
-  type === "iframe" ||
-  type === "image";
+  type === "rectangle" || type === "iframe" || type === "image";
 
 export const isUsingProportionalRadius = (type: string) =>
-  type === "line" ||
-  type === "arrow" ||
-  type === "diamond" ||
-  type === "stickynote";
+  type === "line" || type === "arrow" || type === "diamond";
 
 export const canApplyRoundnessTypeToElement = (
   roundnessType: RoundnessType,
@@ -430,7 +391,6 @@ export const canBecomePolygon = (
 export const isEligibleFrameChildType = (type: ElementOrToolType) => {
   switch (type) {
     case "rectangle":
-    case "stickynote":
     case "diamond":
     case "ellipse":
     case "arrow":
@@ -438,8 +398,7 @@ export const isEligibleFrameChildType = (type: ElementOrToolType) => {
     case "freedraw":
     case "text":
     case "image":
-    case "frame":
-    case "embeddable": {
+    case "frame": {
       return true;
     }
     default: {

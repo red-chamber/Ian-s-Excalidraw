@@ -9,7 +9,6 @@ import {
   getSelectedElements,
   getSelectedGroupForElement,
   isBoundToContainer,
-  isEmbeddableElement,
   isFrameLikeElement,
   isLinearElement,
   LinearElementEditor,
@@ -537,7 +536,7 @@ type SelectOptions = AddOptions & {
  * functions above).
  *
  * What hangs on the selection follows it: the link popup shows for a lone
- * selected element with a link (or an embeddable), an embed stays active only
+ * selected element with a link, a generated iframe stays active only
  * while selected, cropping ends (unless the cropped image is selected again),
  * and selecting (or adding) anything but the edited text ends text editing,
  * submitting the text. The line editor ends once its line is deselected (see
@@ -630,7 +629,7 @@ export class AppSelection {
       selectedElementIds: makeNextSelectedElementIds({}, this.app.state),
       selectedGroupIds: {},
       editingGroupId: null,
-      activeEmbeddable: null,
+      activeIframe: null,
       showHyperlinkPopup: false,
     });
   };
@@ -678,18 +677,18 @@ export class AppSelection {
 
   /**
    * The next selection state with what follows it: the link popup — shown for
-   * a lone selected element with a link (or an embeddable), the link editor
+   * a lone selected element with a link, the link editor
    * staying open if it's the same element, and hidden otherwise — and the
-   * active embed, which stays active only while selected.
+   * active iframe, which stays active only while selected.
    */
   private withFollowingState<T extends Pick<AppState, "selectedElementIds">>(
     prevState: AppState,
     nextState: T,
-  ): T & Pick<AppState, "showHyperlinkPopup" | "activeEmbeddable"> {
-    const activeEmbeddable =
-      prevState.activeEmbeddable &&
-      nextState.selectedElementIds[prevState.activeEmbeddable.element.id]
-        ? prevState.activeEmbeddable
+  ): T & Pick<AppState, "showHyperlinkPopup" | "activeIframe"> {
+    const activeIframe =
+      prevState.activeIframe &&
+      nextState.selectedElementIds[prevState.activeIframe.element.id]
+        ? prevState.activeIframe
         : null;
 
     const ids = Object.keys(nextState.selectedElementIds);
@@ -697,13 +696,13 @@ export class AppSelection {
       ids.length === 1
         ? this.app.scene.getNonDeletedElementsMap().get(ids[0])
         : undefined;
-    if (!element || !(element.link || isEmbeddableElement(element))) {
-      return { ...nextState, activeEmbeddable, showHyperlinkPopup: false };
+    if (!element || !element.link) {
+      return { ...nextState, activeIframe, showHyperlinkPopup: false };
     }
     const prevIds = Object.keys(prevState.selectedElementIds);
     return {
       ...nextState,
-      activeEmbeddable,
+      activeIframe,
       showHyperlinkPopup:
         prevState.showHyperlinkPopup === "editor" &&
         prevIds.length === 1 &&

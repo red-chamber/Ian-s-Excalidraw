@@ -1,0 +1,98 @@
+.excalidraw .text-format-library {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--default-border-color);
+
+  h3 {
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  p {
+    margin: 0;
+    font-size: 0.8rem;
+  }
+
+  ol {
+    display: grid;
+    gap: 0.25rem;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.15rem 0.25rem;
+    border: 1px solid var(--default-border-color);
+    border-radius: 0.35rem;
+
+    &[data-drop-target] {
+      border-color: var(--color-primary);
+    }
+  }
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 1.65rem;
+    height: 1.65rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.25rem;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+
+    &:not(:disabled):hover {
+      background: var(--button-gray-1);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+
+    svg {
+      width: 1rem;
+      height: 1rem;
+    }
+  }
+
+  &__handle:not(:disabled) {
+    cursor: grab;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
+  &__sample {
+    display: grid;
+    place-items: center;
+    min-width: 2.5rem;
+    height: 1.75rem;
+    border-radius: 0.2rem;
+    border: 1px solid var(--default-border-color);
+    user-select: none;
+
+    &[data-transparent] {
+      background-image: repeating-conic-gradient(#aeb4bd 0% 25%, #fff 0% 50%);
+      background-size: 8px 8px;
+    }
+  }
+
+  &__details {
+    display: grid;
+    font-size: 0.75rem;
+    line-height: 1.15;
+
+    span {
+      font-size: 0.7rem;
+    }
+  }
+}

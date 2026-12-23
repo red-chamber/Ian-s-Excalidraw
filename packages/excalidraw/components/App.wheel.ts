@@ -57,7 +57,7 @@ export class AppWheel {
     // drag-pan the button itself started
     const isWheelButtonHeld = !!(event.buttons & WHEEL_BUTTON_MASK);
 
-    // a drag-pan (wheel button, space+drag, hand tool) in progress owns the
+    // a drag-pan (wheel button, right button, or space+drag) in progress owns the
     // viewport; wheel input is ignored meanwhile — except for the wheel
     // button's own zoom
     if (this.app.pan.isActive()) {

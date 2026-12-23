@@ -1164,7 +1164,7 @@ describe("rubberband overscroll (integration)", () => {
         animation: false,
         lock: { scroll: true, overscroll: 50 },
       });
-      h.app.setActiveTool({ type: "hand" });
+      h.setState({ viewModeEnabled: true });
     });
 
     const mouse = new Pointer("mouse");
@@ -1248,7 +1248,7 @@ describe("rubberband overscroll (integration)", () => {
         animation: false,
         lock: { scroll: true, overscroll: 50 },
       });
-      h.app.setActiveTool({ type: "hand" });
+      h.setState({ viewModeEnabled: true });
     });
 
     const mouse = new Pointer("mouse");

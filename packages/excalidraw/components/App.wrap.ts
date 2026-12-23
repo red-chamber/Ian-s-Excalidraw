@@ -8,7 +8,6 @@ import {
   isFrameLikeElement,
   isTextBindableContainer,
   isTextElement,
-  normalizeStickyNoteFontSize,
   redrawTextBoundingBox,
   updateBoundElements,
   updateOriginalContainerCache,
@@ -29,7 +28,6 @@ import type { Radians } from "@excalidraw/math";
 
 import {
   bindTextToContainer,
-  getStickyNoteInk,
   pushContainerBelowText,
   pushTextAboveContainer,
   unbindTextFromContainer,
@@ -53,7 +51,6 @@ type UnwrappedContainer = {
   textId: ExcalidrawTextElement["id"];
   /** whether the container was removed (one that wrapping made) */
   isRemoved: boolean;
-  baseFontSize: ExcalidrawTextElement["baseFontSize"];
   labelPosition: ExcalidrawTextElement["labelPosition"];
   autoResize: ExcalidrawTextElement["autoResize"];
   /**
@@ -225,13 +222,12 @@ export class AppWrap {
           })
         : [];
 
-      const { baseFontSize, labelPosition, autoResize } = text;
+      const { labelPosition, autoResize } = text;
       unbindTextFromContainer(container, text, this.app);
       unwrapped.push({
         containerId: container.id,
         textId: text.id,
         isRemoved,
-        baseFontSize,
         labelPosition,
         autoResize,
         text: { x: text.x, y: text.y, fontSize: text.fontSize },
@@ -370,25 +366,17 @@ export class AppWrap {
         }
       }
 
-      const stickyInk = getStickyNoteInk(text, container);
       scene.mutateElement(container, {
         boundElements: [
           ...(container.boundElements ?? []),
           { id: text.id, type: "text" as const },
           ...Array.from(arrowIds, (id) => ({ id, type: "arrow" as const })),
         ],
-        ...(stickyInk ? { strokeColor: stickyInk } : null),
       });
       scene.mutateElement(text, {
         containerId: container.id,
-        // a note's label keeps the size picked while it was unwrapped
-        baseFontSize:
-          entry.baseFontSize !== null && text.fontSize !== entry.text.fontSize
-            ? normalizeStickyNoteFontSize(text.fontSize)
-            : entry.baseFontSize,
         labelPosition: entry.labelPosition,
         autoResize: entry.autoResize,
-        ...(stickyInk ? { strokeColor: stickyInk } : null),
         // a label carries no arrows of its own
         boundElements: null,
         angle: (isArrowElement(container) ? 0 : container.angle) as Radians,

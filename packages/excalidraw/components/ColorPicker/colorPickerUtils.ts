@@ -71,7 +71,7 @@ export const getMostUsedCustomColors = (
       element[elementColorTypeMap[type] as "backgroundColor" | "strokeColor"];
 
     // fully-transparent colors are "no color", not a reusable custom color
-    // (matters for palettes that exclude `transparent`, e.g. bucket fill)
+    // (matters for palettes that exclude `transparent`, such as restricted pickers)
     return !isTransparent(color) && isCustomColor({ color, palette });
   });
 

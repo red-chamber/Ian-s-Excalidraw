@@ -1,4 +1,4 @@
-import { undo } from "@codemirror/commands";
+import { redo, undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { CaptureUpdateAction } from "@excalidraw/history";
 import {
@@ -15,9 +15,14 @@ import {
 import { restoreAppState, restoreElements } from "../data/restore";
 import { Excalidraw } from "../index";
 import { exportScene } from "../scene/export";
+import {
+  rememberTextFormat,
+  restoreTextFormatLibrary,
+  type TextFormatPreset,
+} from "../textFormatLibrary";
 
 import { API } from "./helpers/api";
-import { Pointer } from "./helpers/ui";
+import { Pointer, UI } from "./helpers/ui";
 import { getTextEditor, updateTextEditor } from "./queries/dom";
 import { act, fireEvent, render, screen, waitFor, within } from "./test-utils";
 
@@ -37,6 +42,83 @@ beforeEach(() => {
       Reflect.deleteProperty(range, name);
     }
   };
+});
+
+it("preserves the selected text and its styles when wrapping it in dollars", async () => {
+  await render(<Excalidraw UIOptions={{ essentialShortcutsOnly: true }} />);
+  UI.clickTool("text");
+  new Pointer("mouse").clickAt(120, 140);
+  const textarea = await getTextEditor();
+  const source = "left x^2 right";
+  const getText = () =>
+    window.h.app.scene.getNonDeletedElements().find(isTextElement);
+  updateTextEditor(textarea, source);
+  textarea.setSelectionRange(5, 8, "backward");
+  expect(fireEvent.keyDown(textarea, { key: "b", ctrlKey: true })).toBe(false);
+
+  const editor = await screen.findByRole("textbox", {
+    name: "Text with LaTeX formulas",
+  });
+  const view = EditorView.findFromDOM(
+    editor.closest<HTMLElement>(".cm-editor")!,
+  )!;
+  expect(view.state.selection.main).toMatchObject({ anchor: 8, head: 5 });
+  await act(async () => {
+    expect(fireEvent.keyDown(editor, { key: "i", ctrlKey: true })).toBe(false);
+  });
+  const style = { from: 5, to: 8, bold: true, italic: true };
+  expect(getText()?.textStyles).toEqual([style]);
+  await act(async () => {
+    expect(fireEvent.keyDown(editor, { key: "$", shiftKey: true })).toBe(false);
+  });
+  expect(view.state.selection.main).toMatchObject({ anchor: 9, head: 6 });
+  expect(getText()).toMatchObject({
+    originalText: "left $x^2$ right",
+    textStyles: [{ ...style, from: 6, to: 9 }],
+  });
+
+  await act(async () => {
+    undo(view);
+  });
+  expect(getText()).toMatchObject({ originalText: source, textStyles: [style] });
+  await act(async () => {
+    fireEvent.keyDown(editor, { key: "b", ctrlKey: true });
+  });
+  expect(getText()?.textStyles).toEqual([{ from: 5, to: 8, italic: true }]);
+});
+
+it("can undo and redo the wrap that activates the formula editor", async () => {
+  await render(<Excalidraw UIOptions={{ essentialShortcutsOnly: true }} />);
+  UI.clickTool("text");
+  new Pointer("mouse").clickAt(120, 140);
+  const textarea = await getTextEditor();
+  updateTextEditor(textarea, "x+1");
+  textarea.setSelectionRange(0, 0);
+  expect(fireEvent.keyDown(textarea, { key: "$" })).toBe(true);
+  textarea.setSelectionRange(0, 3);
+  expect(fireEvent.keyDown(textarea, { key: "$", isComposing: true })).toBe(
+    true,
+  );
+  expect(textarea).toHaveValue("x+1");
+  expect(fireEvent.keyDown(textarea, { key: "$", shiftKey: true })).toBe(false);
+  expect(textarea).toHaveValue("$x+1$");
+
+  const editor = await screen.findByRole("textbox", {
+    name: "Text with LaTeX formulas",
+  });
+  const view = EditorView.findFromDOM(
+    editor.closest<HTMLElement>(".cm-editor")!,
+  )!;
+  expect(view.state.selection.main).toMatchObject({ anchor: 1, head: 4 });
+  await act(async () => {
+    expect(undo(view)).toBe(true);
+  });
+  expect(view.state.doc.toString()).toBe("x+1");
+  expect(view.state.selection.main).toMatchObject({ anchor: 0, head: 3 });
+  await act(async () => {
+    expect(redo(view)).toBe(true);
+  });
+  expect(view.state.doc.toString()).toBe("$x+1$");
 });
 
 it("formats a selection from the custom text menu and exports the styles after restoring the scene", async () => {
@@ -196,6 +278,161 @@ it("formats a selection from the custom text menu and exports the styles after r
   expect(
     svgWithoutSwatch.querySelector('text[font-weight="bold"]'),
   ).toHaveAttribute("fill", "transparent");
+});
+
+it("copies the leading style of a mixed selection and pastes only into the target selection", async () => {
+  await loadMathText();
+  await render(
+    <Excalidraw UIOptions={{ shapeTextOnly: true, libraryColorsOnly: true }} />,
+  );
+  const { app } = window.h;
+  const card = API.createElement({
+    type: "rectangle",
+    x: 80,
+    y: 80,
+    width: 420,
+    height: 120,
+  });
+  API.setElements([card]);
+  act(() => app.text.ensureShapeTextBox(card));
+  const label = app.scene.getNonDeletedElements().find(isTextElement)!;
+  const mouse = new Pointer("mouse");
+  mouse.clickAt(81, 100);
+  mouse.doubleClickAt(170, 110);
+  const source = "Source Target Tail $x$";
+  updateTextEditor(await getTextEditor(), source);
+  const editor = await screen.findByRole("textbox", {
+    name: "Text with LaTeX formulas",
+  });
+  const view = EditorView.findFromDOM(
+    editor.closest<HTMLElement>(".cm-editor")!,
+  )!;
+  const openMenu = (from: number, to: number) => {
+    act(() => {
+      view.focus();
+      view.dispatch({ selection: { anchor: from, head: to } });
+    });
+    fireEvent.contextMenu(editor);
+    return within(screen.getByRole("group", { name: "Text formatting" }));
+  };
+  let menu = openMenu(0, 6);
+  expect(menu.getByRole("button", { name: "Paste formatting" })).toBeDisabled();
+  await act(async () => {
+    fireEvent.change(menu.getByRole("spinbutton", { name: "Font size (px)" }), {
+      target: { value: "32" },
+    });
+    fireEvent.click(menu.getByRole("button", { name: "Bold" }));
+    fireEvent.click(menu.getByRole("button", { name: "#1971C2" }));
+  });
+
+  menu = openMenu(7, 18);
+  await act(async () => {
+    fireEvent.click(menu.getByRole("button", { name: "Italic" }));
+    fireEvent.click(menu.getByRole("button", { name: "#E03131" }));
+  });
+  const { currentItemShapeTextColor } = app.state;
+  expect(currentItemShapeTextColor).toBe("#e03131");
+  const copy = openMenu(0, 13).getByRole("button", { name: "Copy formatting" });
+  fireEvent.pointerDown(copy, { button: 0 });
+  fireEvent.mouseDown(copy, { button: 0 });
+  await act(async () => copy.focus());
+  fireEvent.click(copy);
+  expect(editor).toHaveFocus();
+  expect(view.state.selection.main).toMatchObject({ from: 0, to: 13 });
+  const preset = { fontSize: 32, bold: true, italic: false, color: "#1971c2" };
+  expect(app.state.textFormatLibrary).toEqual([preset]);
+
+  const paste = openMenu(7, 13).getByRole("button", {
+    name: "Paste formatting",
+  });
+  await act(async () => fireEvent.click(paste));
+  const applied = {
+    fontSize: preset.fontSize,
+    bold: preset.bold,
+    color: preset.color,
+  };
+  const pasted = app.scene.getElement<typeof label>(label.id)!;
+  expect(pasted.originalText).toBe(source);
+  expect(pasted.textStyles).toEqual([
+    { from: 0, to: 6, ...applied },
+    { from: 7, to: 13, ...applied },
+    { from: 13, to: 18, italic: true, color: currentItemShapeTextColor },
+  ]);
+  expect(view.state.selection.main).toMatchObject({ from: 7, to: 13 });
+  expect(app.state.currentItemShapeTextColor).toBe(currentItemShapeTextColor);
+  await act(async () => undo(view));
+  expect(app.scene.getElement<typeof label>(label.id)?.textStyles).toEqual([
+    { from: 0, to: 6, ...applied },
+    { from: 7, to: 18, italic: true, color: currentItemShapeTextColor },
+  ]);
+});
+
+it("moves and deletes text formats in the library and persists their order locally", async () => {
+  const base = { fontSize: 20, bold: false, italic: false, color: "#000000" };
+  const styled = { ...base, fontSize: 26, italic: true };
+  const { container } = await render(
+    <Excalidraw
+      UIOptions={{ shapeTextOnly: true }}
+      initialData={{ appState: { textFormatLibrary: [base, styled] } }}
+    />,
+  );
+  const { app } = window.h;
+  fireEvent.click(container.querySelector(".default-sidebar-trigger")!);
+  const panel = within(
+    await screen.findByRole("region", { name: "Text formats" }),
+  );
+  const [first, second] = panel.getAllByRole("listitem");
+  const handle = within(second).getByRole("button", { name: /^Move format/ });
+  const dataTransfer = { setData: vi.fn() };
+  fireEvent.dragStart(handle, { dataTransfer });
+  fireEvent.dragOver(first, { dataTransfer });
+  expect(first).toHaveAttribute("data-drop-target", "true");
+  fireEvent.drop(first, { dataTransfer });
+  expect(app.state.textFormatLibrary).toEqual([styled, base]);
+  expect(second).toHaveAttribute("aria-current", "true");
+
+  fireEvent.keyDown(handle, { key: "ArrowDown" });
+  expect(app.state.textFormatLibrary).toEqual([base, styled]);
+  fireEvent.click(panel.getByRole("button", { name: "Delete format 1" }));
+  expect(app.state.textFormatLibrary).toEqual([styled]);
+  expect(
+    restoreAppState(clearAppStateForLocalStorage(app.state), null)
+      .textFormatLibrary,
+  ).toEqual([styled]);
+  expect(cleanAppStateForExport(app.state)).not.toHaveProperty(
+    "textFormatLibrary",
+  );
+
+  act(() => app.api.resetScene());
+  expect(app.state.textFormatLibrary).toEqual([styled]);
+  fireEvent.click(container.querySelector(".default-sidebar-trigger")!);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Delete format 1" }),
+  );
+  expect(app.state.textFormatLibrary).toEqual([]);
+});
+
+it("keeps the seven most recent distinct formats and moves duplicates to the top", () => {
+  const formats = Array.from({ length: 8 }, (_, index) => ({
+    fontSize: 20 + index,
+    bold: false,
+    italic: true,
+    color: "#000000",
+  }));
+  const library = formats.reduce<readonly TextFormatPreset[]>(
+    rememberTextFormat,
+    [],
+  );
+  expect(library).toEqual(formats.slice(1).reverse());
+  const duplicate = { ...formats[2], color: "#000" };
+  const reordered = rememberTextFormat(library, duplicate);
+  expect(reordered).toEqual([
+    formats[2],
+    ...library.filter((preset) => preset.fontSize !== duplicate.fontSize),
+  ]);
+  expect(restoreTextFormatLibrary([null, ...reordered, duplicate])).toEqual(
+    reordered,
+  );
 });
 
 it("replaces the native textarea menu even before the formatted editor has loaded", async () => {

@@ -1,5 +1,5 @@
-import { getStroke, getStrokePoints } from "perfect-freehand";
-import { LaserPointer } from "@excalidraw/laser-pointer";
+import { getStroke } from "perfect-freehand";
+import { StrokeTrail } from "@excalidraw/stroke-trail";
 
 import {
   pointFrom,
@@ -46,9 +46,7 @@ import {
   canBecomePolygon,
   isElbowArrow,
   isEllipseArcElement,
-  isEmbeddableElement,
   isIframeElement,
-  isIframeLikeElement,
   isLinearElement,
 } from "./typeChecks";
 import { getCornerRadius, isPathALoop } from "./utils";
@@ -77,12 +75,7 @@ import type {
   Arrowhead,
 } from "./types";
 
-import type {
-  EmbedsValidationStatus,
-  ElementShape,
-  ElementShapes,
-  SVGPathString,
-} from "./types";
+import type { ElementShape, ElementShapes, SVGPathString } from "./types";
 import type { ElementsState } from "./types";
 
 export class ShapeCache {
@@ -129,7 +122,6 @@ export class ShapeCache {
     renderConfig: {
       isExporting: boolean;
       canvasBackgroundColor: ElementsState["viewBackgroundColor"];
-      embedsValidationStatus: EmbedsValidationStatus;
       theme: ElementsState["theme"];
     } | null,
   ) => {
@@ -152,7 +144,6 @@ export class ShapeCache {
       renderConfig || {
         isExporting: false,
         canvasBackgroundColor: COLOR_PALETTE.white,
-        embedsValidationStatus: null,
         theme: THEME.LIGHT,
       },
     ) as T["type"] extends keyof ElementShapes
@@ -247,7 +238,6 @@ export const generateRoughOptions = (
   switch (element.type) {
     case "rectangle":
     case "iframe":
-    case "embeddable":
     case "diamond":
     case "ellipse": {
       options.fillStyle = element.fillStyle;
@@ -281,13 +271,10 @@ export const generateRoughOptions = (
 const modifyIframeLikeForRoughOptions = (
   element: ExcalidrawElement,
   isExporting: boolean,
-  embedsValidationStatus: EmbedsValidationStatus | null,
 ) => {
   if (
-    isIframeLikeElement(element) &&
-    (isExporting ||
-      (isEmbeddableElement(element) &&
-        embedsValidationStatus?.get(element.id) !== true)) &&
+    isIframeElement(element) &&
+    isExporting &&
     isTransparent(element.backgroundColor) &&
     isTransparent(element.strokeColor)
   ) {
@@ -847,22 +834,19 @@ const _generateElementShape = (
   {
     isExporting,
     canvasBackgroundColor,
-    embedsValidationStatus,
     theme,
   }: {
     isExporting: boolean;
     canvasBackgroundColor: string;
-    embedsValidationStatus: EmbedsValidationStatus | null;
     theme?: ElementsState["theme"];
   },
 ): ElementShape => {
   const isDarkMode = theme === THEME.DARK;
   switch (element.type) {
     case "rectangle":
-    case "iframe":
-    case "embeddable": {
+    case "iframe": {
       let shape: ElementShapes[typeof element.type];
-      // this is for rendering the stroke/bg of the embeddable, especially
+      // this is for rendering the stroke/bg of the generated iframe, especially
       // when the src url is not set
 
       if (element.roundness) {
@@ -876,11 +860,7 @@ const _generateElementShape = (
             h - r
           } L 0 ${r} Q 0 0, ${r} 0`,
           generateRoughOptions(
-            modifyIframeLikeForRoughOptions(
-              element,
-              isExporting,
-              embedsValidationStatus,
-            ),
+            modifyIframeLikeForRoughOptions(element, isExporting),
             true,
             isDarkMode,
           ),
@@ -892,11 +872,7 @@ const _generateElementShape = (
           element.width,
           element.height,
           generateRoughOptions(
-            modifyIframeLikeForRoughOptions(
-              element,
-              isExporting,
-              embedsValidationStatus,
-            ),
+            modifyIframeLikeForRoughOptions(element, isExporting),
             false,
             isDarkMode,
           ),
@@ -1080,9 +1056,6 @@ const _generateElementShape = (
 
       return shapes;
     }
-    // sticky notes are painted directly (canvas + SVG) from
-    // `getStickyNoteRenderPoints`, never through roughjs
-    case "stickynote":
     case "frame":
     case "magicframe":
     case "text":
@@ -1197,11 +1170,9 @@ export const getElementShape = <Point extends GlobalPoint | LocalPoint>(
 ): GeometricShape<Point> => {
   switch (element.type) {
     case "rectangle":
-    case "stickynote":
     case "diamond":
     case "frame":
     case "magicframe":
-    case "embeddable":
     case "image":
     case "iframe":
     case "text":
@@ -1312,10 +1283,10 @@ const VARIABLE_WIDTH_FREEDRAW = {
 } as const;
 
 const CONSTANT_WIDTH_FREEDRAW = {
-  /** Stroke size relative to `strokeWidth` for uniform (laser) strokes. */
+  /** Stroke size relative to `strokeWidth` for uniform strokes. */
   SIZE_FACTOR: 1.4,
   /**
-   * Max deviation (px) when dropping vertices of the dense laser outline for
+   * Max deviation (px) when dropping vertices of the dense stroke outline for
    * collision. Perfect-freehand outlines are already thinned by `smoothing`.
    */
   COLLISION_SIMPLIFY_TOLERANCE: 0.2,
@@ -1351,8 +1322,8 @@ const getVariableWidthFreedrawOutline = (
   }) as [number, number][];
 };
 
-const createLaserPointer = (element: ExcalidrawFreeDrawElement) =>
-  new LaserPointer({
+const createStrokeTrail = (element: ExcalidrawFreeDrawElement) =>
+  new StrokeTrail({
     size: element.strokeWidth * CONSTANT_WIDTH_FREEDRAW.SIZE_FACTOR,
     streamline: getFreedrawStreamline(element),
     simplify: 0,
@@ -1360,16 +1331,16 @@ const createLaserPointer = (element: ExcalidrawFreeDrawElement) =>
   });
 
 /**
- * Uniform (constant width) freedraw outline, rendered with the laser-pointer
+ * Uniform (constant width) freedraw outline, rendered with the stroke-trail
  * geometry. Pressure is pinned to 1 so the stroke keeps a constant width.
  */
 const getConstantWidthFreedrawOutline = (
   element: ExcalidrawFreeDrawElement,
 ): [number, number][] => {
-  const laserPointer = createLaserPointer(element);
-  element.points.map(([x, y]) => laserPointer.addPoint([x, y, 1]));
+  const strokeTrail = createStrokeTrail(element);
+  element.points.map(([x, y]) => strokeTrail.addPoint([x, y, 1]));
 
-  return laserPointer
+  return strokeTrail
     .getStrokeOutline()
     .map(([x, y]) => [x, y] as [number, number]);
 };
@@ -1397,26 +1368,6 @@ export const getFreedrawMaxStrokeRadius = (
   element.strokeOptions?.variability === "constant"
     ? element.strokeWidth * CONSTANT_WIDTH_FREEDRAW.SIZE_FACTOR
     : element.strokeWidth * VARIABLE_WIDTH_FREEDRAW.SIZE_FACTOR + 3;
-
-/**
- * The streamline-smoothed centerline the freedraw stroke is rendered
- * around, in element-local coordinates. Boundary-sensitive consumers (e.g.
- * bucket fill) should use this instead of `element.points`: raw input
- * points can sit 20px+ apart and the rendered stroke is smoothed between
- * them, so raw chords visibly deviate from what's on screen.
- *
- * Constant-width ("laser geometry") strokes technically smooth via
- * `LaserPointer` instead; the perfect-freehand centerline with the same
- * `streamline` is a close approximation the stroke width hides.
- */
-export const getFreedrawStrokeCenterPoints = (
-  element: ExcalidrawFreeDrawElement,
-): [number, number][] =>
-  getStrokePoints(element.points as unknown as number[][], {
-    size: element.strokeWidth * VARIABLE_WIDTH_FREEDRAW.SIZE_FACTOR,
-    streamline: getFreedrawStreamline(element),
-    last: true,
-  }).map((strokePoint) => strokePoint.point as [number, number]);
 
 const med = (A: number[], B: number[]) => {
   return [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];

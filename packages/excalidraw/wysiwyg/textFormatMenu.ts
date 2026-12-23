@@ -17,6 +17,9 @@ export const createTextFormatMenu = (options: {
   };
   getStyles: () => readonly TextStyleRange[];
   apply: (from: number, to: number, patch: TextStyle) => void;
+  copyFormat: (from: number) => void;
+  pasteFormat: (from: number, to: number) => void;
+  hasFormat: () => boolean;
   selectAll: () => void;
   focusEditor: () => void;
 }) => {
@@ -152,10 +155,28 @@ export const createTextFormatMenu = (options: {
         );
         colors.append(item);
       }
+      const formatBrush = doc.createElement("div");
+      formatBrush.className = "text-format-menu__toggles";
+      const paste = button(t("labels.pasteTextFormat"), () => {
+        options.pasteFormat(from, to);
+        close();
+        options.focusEditor();
+      });
+      paste.disabled = !options.hasFormat();
+      formatBrush.append(
+        button(t("labels.copyTextFormat"), () => {
+          options.copyFormat(from);
+          close();
+          options.focusEditor();
+        }),
+        paste,
+      );
+
       panel.append(
         sizeLabel,
         toggles,
         colors,
+        formatBrush,
         button(t("labels.resetTextStyle"), () => {
           options.apply(from, to, {
             color: undefined,

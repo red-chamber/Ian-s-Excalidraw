@@ -37,11 +37,9 @@ export const distanceToElement = (
   switch (element.type) {
     case "selection":
     case "rectangle":
-    case "stickynote":
     case "image":
     case "text":
     case "iframe":
-    case "embeddable":
     case "frame":
     case "magicframe":
       return distanceToRectanguloidElement(element, elementsMap, p);

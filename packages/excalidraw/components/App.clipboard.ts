@@ -5,22 +5,17 @@ import {
   getFontString,
   getLineHeight,
   isWritableElement,
-  normalizeEOL,
-  normalizeLink,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/common";
 
 import {
   convertToExcalidrawElements,
-  embeddableURLValidator,
   fixBindingsAfterDeletion,
   getCommonBounds,
-  getEmbedLink,
   getLineHeightInPx,
   getTextAnchorRatios,
   isTextElement,
   makeNextSelectedElementIds,
-  maybeParseEmbedSrc,
   measureText,
   newElementWith,
   newTextElement,
@@ -33,9 +28,7 @@ import {
 import type { ExcalidrawElementSkeleton } from "@excalidraw/element";
 import type {
   ExcalidrawElement,
-  ExcalidrawEmbeddableElement,
   ExcalidrawTextElement,
-  NonDeleted,
 } from "@excalidraw/element/types";
 
 import { actionCopy, actionCut } from "../actions";
@@ -71,7 +64,7 @@ type AppClipboardDependencies = {
  * The clipboard: cut and copy (through their actions), and paste — the
  * pasted data parsed (`pasteFromClipboard`) and inserted as whatever it is
  * (`insertClipboardContent`): images or SVG code, elements, a Mermaid
- * definition, embeddable URLs, a spreadsheet (as a chart), mixed content,
+ * definition, a spreadsheet (as a chart), mixed content,
  * or text. Pasted elements go in through `app.addElementsFromPasteOrLibrary`,
  * as a library item or a drop does.
  */
@@ -253,58 +246,6 @@ export class AppClipboard {
           `parsing pasted text as mermaid definition failed: ${err.message}`,
         );
       }
-    }
-
-    // ------------------- Pure embeddable URLs -------------------
-    const nonEmptyLines = normalizeEOL(data.text)
-      .split(/\n+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      // some embed codes (e.g. Instagram) put the provider's loader <script>
-      // on a separate line, which isn't an embed by itself
-      .filter(
-        (s) =>
-          !/^<script\b[^>]*>\s*<\/script\b[^>]*>\s*$/i.test(s) ||
-          maybeParseEmbedSrc(s) !== s,
-      );
-    const embbeddableUrls = nonEmptyLines
-      .map((str) => maybeParseEmbedSrc(str))
-      .filter(
-        (string) =>
-          embeddableURLValidator(string, this.app.props.validateEmbeddable) &&
-          (/^(http|https):\/\/[^\s/$.?#].[^\s]*$/.test(string) ||
-            getEmbedLink(string)?.type === "video"),
-      );
-
-    if (
-      !isPlainPaste &&
-      embbeddableUrls.length > 0 &&
-      embbeddableUrls.length === nonEmptyLines.length
-    ) {
-      const embeddables: NonDeleted<ExcalidrawEmbeddableElement>[] = [];
-      for (const url of embbeddableUrls) {
-        const prevEmbeddable: ExcalidrawEmbeddableElement | undefined =
-          embeddables[embeddables.length - 1];
-        const embeddable = this.app.insertEmbeddableElement({
-          sceneX: prevEmbeddable
-            ? prevEmbeddable.x + prevEmbeddable.width + 20
-            : sceneX,
-          sceneY,
-          link: normalizeLink(url),
-        });
-        if (embeddable) {
-          embeddables.push(embeddable);
-        }
-      }
-      if (embeddables.length) {
-        this.app.store.scheduleCapture();
-        this.app.setState({
-          selectedElementIds: Object.fromEntries(
-            embeddables.map((embeddable) => [embeddable.id, true]),
-          ),
-        });
-      }
-      return;
     }
 
     // ------------------- Text -------------------

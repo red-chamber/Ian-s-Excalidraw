@@ -84,6 +84,17 @@
   gap: 0.35rem;
 }
 
+.canvas-directory__recovery {
+  margin-block: 0.35rem;
+
+  summary {
+    inline-size: fit-content;
+    margin-block-end: 0.35rem;
+    cursor: pointer;
+    pointer-events: var(--ui-pointerEvents, auto);
+  }
+}
+
 .canvas-directory__files {
   display: grid;
   gap: 0.25rem;

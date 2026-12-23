@@ -945,7 +945,7 @@ type ElementSelectionBorder = {
   dashed?: boolean;
   cx: number;
   cy: number;
-  activeEmbeddable: boolean;
+  activeIframe: boolean;
   padding?: number;
 };
 
@@ -964,7 +964,7 @@ const renderSelectionBorder = (
     cx,
     cy,
     dashed,
-    activeEmbeddable,
+    activeIframe,
   } = elementProperties;
   const elementWidth = x2 - x1;
   const elementHeight = y2 - y1;
@@ -978,7 +978,7 @@ const renderSelectionBorder = (
 
   context.save();
   context.translate(appState.scrollX, appState.scrollY);
-  context.lineWidth = (activeEmbeddable ? 4 : 1) / appState.zoom.value;
+  context.lineWidth = (activeIframe ? 4 : 1) / appState.zoom.value;
 
   const count = selectionColors.length;
   for (let index = 0; index < count; ++index) {
@@ -1064,7 +1064,7 @@ const renderElementsBoxHighlight = (
       dashed,
       cx: x1 + (x2 - x1) / 2,
       cy: y1 + (y2 - y1) / 2,
-      activeEmbeddable: false,
+      activeIframe: false,
     };
   };
 
@@ -1967,9 +1967,9 @@ const _renderInteractiveScene = ({
             dashed: !!remoteClients || element.locked,
             cx,
             cy,
-            activeEmbeddable:
-              appState.activeEmbeddable?.element === element &&
-              appState.activeEmbeddable.state === "active",
+            activeIframe:
+              appState.activeIframe?.element === element &&
+              appState.activeIframe.state === "active",
             padding:
               element.id === appState.croppingElementId ||
               isImageElement(element) ||
@@ -1995,7 +1995,7 @@ const _renderInteractiveScene = ({
           dashed: true,
           cx: x1 + (x2 - x1) / 2,
           cy: y1 + (y2 - y1) / 2,
-          activeEmbeddable: false,
+          activeIframe: false,
           padding: alignGroupToBounds ? 0 : undefined,
         });
       };

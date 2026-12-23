@@ -3,7 +3,6 @@ import { isTransparent } from "@excalidraw/common";
 import {
   shouldAllowVerticalAlign,
   suppportsHorizontalAlign,
-  getColorTargetElement,
   hasBoundTextElement,
   isElbowArrow,
   isImageElement,
@@ -85,11 +84,7 @@ export const canChangeBackgroundColor = (
     hasBackground(appState.activeTool.type) ||
     // a note's label (the target while editing it) has no fill, but a
     // background pick on it colors the note — so the picker stays available
-    targetElements.some((element) =>
-      hasBackground(
-        getColorTargetElement(element, "backgroundColor", elementsMap).type,
-      ),
-    )
+    targetElements.some((element) => hasBackground(element.type))
   );
 };
 
@@ -143,9 +138,6 @@ export const getShapeActionPredicates = (
       elementsMap,
     ),
     fill:
-      // bucket fill never renders transparent (it falls back to a real
-      // color), so its fill style stays relevant either way
-      activeToolType === "bucketfill" ||
       (hasFillStyle(activeToolType) &&
         !isTransparent(appState.currentItemBackgroundColor)) ||
       targetElements.some(
@@ -169,14 +161,13 @@ export const getShapeActionPredicates = (
       suppportsHorizontalAlign(targetElements, elementsMap),
     verticalAlign: shouldAllowVerticalAlign(targetElements, elementsMap),
 
-    opacity: activeToolType !== "autoshape" || hasSelection,
+    opacity: true,
 
     // arrangement
-    // z-order controls are hidden while the freedraw or drawShape tool is
+    // z-order controls are hidden while the freedraw tool is
     // active without an actual selection
     layers:
       (activeToolType !== "freedraw" &&
-        activeToolType !== "autoshape" &&
         !targetElements.some((element) => element.type === "freedraw")) ||
       getSelectedElements(elementsMap, appState).some(
         (element) => element.type === "freedraw",

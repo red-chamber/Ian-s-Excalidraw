@@ -26,7 +26,7 @@ describe("ElementsDelta", () => {
       });
 
     const boundText = (
-      type: "rectangle" | "stickynote" | "arrow",
+      type: "rectangle" | "arrow",
       text = "",
     ) => {
       const container = API.createElement({
@@ -35,7 +35,6 @@ describe("ElementsDelta", () => {
         index: "a0" as FractionalIndex,
         width: 250,
         height: type === "arrow" ? 0 : 250,
-        baseHeight: type === "stickynote" ? 250 : undefined,
         points:
           type === "arrow" ? [pointFrom(0, 0), pointFrom(250, 0)] : undefined,
         boundElements: [{ id: "label", type: "text" }],
@@ -62,7 +61,7 @@ describe("ElementsDelta", () => {
       return { container, label, before, after };
     };
 
-    it.each(["rectangle", "stickynote"] as const)(
+    it.each(["rectangle"] as const)(
       "ignores empty-label deletion and restoration on a %s",
       (type) => {
         const { before, after, container, label } = boundText(type);
@@ -81,7 +80,7 @@ describe("ElementsDelta", () => {
     );
 
     it("keeps deletion and restoration of nonempty labels visible", () => {
-      const { before, after } = boundText("stickynote", "hello");
+      const { before, after } = boundText("rectangle", "hello");
       expect(apply(before, after)[1]).toBe(true);
       expect(apply(after, before)[1]).toBe(true);
     });

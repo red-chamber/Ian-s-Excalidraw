@@ -451,6 +451,10 @@ type Element<T extends DrawingToolName> = T extends "line" | "freedraw"
   : ExcalidrawElement;
 
 export class UI {
+  static useSelectionPointer = () => {
+    act(() => h.app.setActiveTool({ type: "selection" }));
+  };
+
   static clickTool = (toolName: ToolType | "lock") => {
     fireEvent.click(GlobalTestState.renderResult.getByToolName(toolName));
   };

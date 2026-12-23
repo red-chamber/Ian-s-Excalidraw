@@ -18,6 +18,7 @@ export const Modal: React.FC<{
   labelledBy: string;
   theme?: AppState["theme"];
   closeOnClickOutside?: boolean;
+  suppressContextMenu?: boolean;
 }> = (props) => {
   const { closeOnClickOutside = true } = props;
   const modalRoot = useCreatePortalContainer({
@@ -53,6 +54,14 @@ export const Modal: React.FC<{
       role="dialog"
       aria-modal="true"
       onKeyDown={handleKeydown}
+      onContextMenu={
+        props.suppressContextMenu
+          ? (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          : undefined
+      }
       aria-labelledby={props.labelledBy}
     >
       <div

@@ -257,13 +257,25 @@ const initializeScene = async (): Promise<
         !scene.elements.length ||
         (await openConfirmModal(shareableLinkConfirmDialog))
       ) {
-        return { scene: data, isExternalScene };
+        return {
+          scene: {
+            ...data,
+            appState: {
+              ...data.appState,
+              textFormatLibrary: scene.appState.textFormatLibrary,
+              textReplacementRules: scene.appState.textReplacementRules,
+            },
+          },
+          isExternalScene,
+        };
       }
     } catch (error: any) {
       return {
         scene: {
           appState: {
             errorMessage: t("alerts.invalidSceneUrl"),
+            textFormatLibrary: scene.appState.textFormatLibrary,
+            textReplacementRules: scene.appState.textReplacementRules,
           },
         },
         isExternalScene,
@@ -287,7 +299,8 @@ const initializeScene = async (): Promise<
 const ExcalidrawWrapper = () => {
   const excalidrawAPI = useExcalidrawAPI();
   const directory = useCanvasDirectory(excalidrawAPI);
-  const directoryHost = directory.host;
+  const { host: directoryHost, closeWindow, beforeSceneReplace } = directory;
+  const resumeDirectoryCanvas = useRef(false);
   const [desktopWindow, setDesktopWindow] =
     useState<ReturnType<typeof getDesktopWindow>>(null);
 
@@ -296,6 +309,31 @@ const ExcalidrawWrapper = () => {
       getDesktopWindow(directoryHost.current?.ownerDocument.defaultView),
     );
   }, [directoryHost]);
+
+  const closeDesktopWindow = useCallback(async () => {
+    if (desktopWindow) {
+      await closeWindow(async () => {
+        LocalData.flushSave();
+        await (desktopWindow.destroy?.() ?? desktopWindow.close());
+      });
+    }
+  }, [closeWindow, desktopWindow]);
+
+  useEffect(() => {
+    // Intercept window-manager requests such as Alt+F4 as well as the app button.
+    if (!desktopWindow?.destroy || !desktopWindow.onCloseRequested) {
+      return;
+    }
+    const listener = desktopWindow
+      .onCloseRequested(async (event) => {
+        event.preventDefault();
+        await closeDesktopWindow();
+      })
+      .catch(console.error);
+    return () => {
+      void listener.then((unlisten) => unlisten?.()).catch(console.error);
+    };
+  }, [closeDesktopWindow, desktopWindow]);
 
   const [errorMessage, setErrorMessage] = useState("");
 
@@ -429,7 +467,10 @@ const ExcalidrawWrapper = () => {
       return;
     }
 
+    const opensExternalUrl = window.location.hash.startsWith("#url=");
     initializeScene().then(async (data) => {
+      resumeDirectoryCanvas.current =
+        !data.isExternalScene && !opensExternalUrl;
       loadImages(data, /* isInitialLoad */ true);
       initialStatePromiseRef.current.promise.resolve(data.scene);
     });
@@ -438,6 +479,9 @@ const ExcalidrawWrapper = () => {
       event.preventDefault();
       const libraryUrlTokens = parseLibraryTokensFromUrl();
       if (!libraryUrlTokens) {
+        if (!(await beforeSceneReplace())) {
+          return;
+        }
         excalidrawAPI.updateScene({ appState: { isLoading: true } });
 
         initializeScene().then((data) => {
@@ -548,7 +592,7 @@ const ExcalidrawWrapper = () => {
         false,
       );
     };
-  }, [excalidrawAPI, setLangCode, loadImages, directory.hasActive]);
+  }, [excalidrawAPI, setLangCode, loadImages, directory.hasActive, beforeSceneReplace]);
 
   useEffect(() => {
     const unloadHandler = (event: BeforeUnloadEvent) => {
@@ -747,12 +791,22 @@ const ExcalidrawWrapper = () => {
   }
 
   return (
-    <div ref={directoryHost} className="excalidraw-app" style={{ height: "100%" }}>
+    <div
+      ref={directoryHost}
+      className="excalidraw-app"
+      style={{ height: "100%" }}
+    >
       <Excalidraw
         aiEnabled={false}
         fontProviders={fontProviders}
         onChange={onChange}
+        onInitialize={(editor) => {
+          if (resumeDirectoryCanvas.current) {
+            void directory.resume(editor);
+          }
+        }}
         onExport={onExport}
+        onBeforeSceneReplace={beforeSceneReplace}
         initialData={initialStatePromiseRef.current.promise}
         UIOptions={{
           help: false,
@@ -780,9 +834,7 @@ const ExcalidrawWrapper = () => {
             ? () => (
                 <DesktopWindowControls
                   desktopWindow={desktopWindow}
-                  onClose={() =>
-                    directory.closeWindow(() => desktopWindow.close())
-                  }
+                  onClose={closeDesktopWindow}
                 />
               )
             : undefined

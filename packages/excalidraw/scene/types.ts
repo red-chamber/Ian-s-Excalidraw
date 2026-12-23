@@ -23,7 +23,6 @@ import type { RoughCanvas } from "@excalidraw/sloppy";
 import type {
   AppClassProperties,
   AppState,
-  EmbedsValidationStatus,
   InteractiveCanvasAppState,
   StaticCanvasAppState,
   SocketId,
@@ -44,10 +43,8 @@ export type SVGRenderConfig = {
   offsetY: number;
   isExporting: boolean;
   exportWithDarkMode: boolean;
-  renderEmbeddables: boolean;
   frameRendering: AppState["frameRendering"];
   canvasBackgroundColor: AppState["viewBackgroundColor"];
-  embedsValidationStatus: EmbedsValidationStatus;
   /**
    * whether to attempt to reuse images as much as possible through symbols
    * (reduces SVG size, but may be incompoatible with some SVG renderers)

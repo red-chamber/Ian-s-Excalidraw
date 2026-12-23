@@ -5,6 +5,8 @@ import {
 } from "@excalidraw/element";
 import { CaptureUpdateAction } from "@excalidraw/history";
 
+import { clearAppStateForLocalStorage } from "../appState";
+import { restoreAppState } from "../data/restore";
 import { expandTextReplacement } from "../data/textSearch";
 import { findTextMatches } from "../data/textSearch-worker.chunk";
 import { Excalidraw } from "../index";
@@ -187,3 +189,71 @@ it.each([
     expect(parts.join("")).toBe(source.replace(regex, replacement));
   },
 );
+
+it("saves independently named rules and loads them into the folded text search", async () => {
+  const { container } = await render(
+    <Excalidraw UIOptions={{ shapeTextOnly: true }} />,
+  );
+  fireEvent.click(container.querySelector(".default-sidebar-trigger")!);
+  const library = await screen.findByText("Replacement rules", {
+    selector: "summary",
+  });
+  fireEvent.click(library);
+  const rules = within(library.closest("details")!);
+  fireEvent.change(rules.getByRole("textbox", { name: "Rule name" }), {
+    target: { value: "Find item number" },
+  });
+  fireEvent.change(
+    rules.getByRole("textbox", { name: "JavaScript regular expression" }),
+    { target: { value: "Item (\\d+)" } },
+  );
+  fireEvent.click(rules.getByRole("button", { name: "Save rule" }));
+  fireEvent.change(rules.getByRole("combobox", { name: "Saved rules" }), {
+    target: { value: "" },
+  });
+  fireEvent.change(rules.getByRole("combobox", { name: "Rule type" }), {
+    target: { value: "replace" },
+  });
+  fireEvent.change(rules.getByRole("textbox", { name: "Rule name" }), {
+    target: { value: "Prefix number" },
+  });
+  fireEvent.change(
+    rules.getByRole("textbox", { name: "JavaScript replacement template" }),
+    { target: { value: "N-$1" } },
+  );
+  fireEvent.click(rules.getByRole("button", { name: "Save rule" }));
+
+  const { app } = window.h;
+  const persisted = restoreAppState(
+    clearAppStateForLocalStorage(app.state),
+    null,
+  ).textReplacementRules;
+  expect(persisted).toMatchObject([
+    { name: "Find item number", kind: "find", pattern: "Item (\\d+)" },
+    { name: "Prefix number", kind: "replace", replacement: "N-$1" },
+  ]);
+
+  API.setAppState({ openSidebar: null });
+  const [target, other] = loadCards(["Item 12", "Item 34"]);
+  new Pointer("mouse").rightClickAt(target.x, target.y);
+  fireEvent.click(await screen.findByTestId("findReplaceText"));
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Find and replace" }),
+  );
+  const summary = dialog.getByText("Replacement rules");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  expect(dialog.getByRole("textbox", { name: "Find" })).toHaveValue("");
+  fireEvent.click(summary);
+  fireEvent.change(dialog.getByRole("combobox", { name: "Find rule" }), {
+    target: { value: persisted[0].id },
+  });
+  fireEvent.change(dialog.getByRole("combobox", { name: "Replacement rule" }), {
+    target: { value: persisted[1].id },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Find" }));
+  expect(await dialog.findByText("Match 1 of 1")).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Replace all" }));
+  expect(target.read()).toMatchObject({ originalText: "N-12" });
+  expect(other.read()).toMatchObject({ originalText: "Item 34" });
+  expect(await dialog.findByText("No matches")).toBeInTheDocument();
+});

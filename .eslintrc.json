@@ -79,7 +79,6 @@
         "packages/element/src/mutateElement.ts",
         "packages/element/src/selection.ts",
         "packages/element/src/shape.ts",
-        "packages/element/src/stickyNote.ts",
         "packages/element/src/textElement.ts",
         "packages/element/src/utils.ts",
         "packages/element/src/viewport.ts"

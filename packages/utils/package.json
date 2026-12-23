@@ -62,7 +62,7 @@
   },
   "dependencies": {
     "@braintree/sanitize-url": "6.0.2",
-    "@excalidraw/laser-pointer": "workspace:*",
+    "@excalidraw/stroke-trail": "workspace:*",
     "browser-fs-access": "0.38.0",
     "pako": "2.0.3",
     "perfect-freehand": "1.2.0",

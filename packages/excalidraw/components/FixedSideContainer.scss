@@ -16,10 +16,6 @@
     right: var(--editor-container-padding);
     bottom: var(--editor-container-padding);
   }
-
-  .FixedSideContainer_side_top.zen-mode {
-    right: 42px;
-  }
 }
 
 /* TODO: if these are used, make sure to implement RTL support

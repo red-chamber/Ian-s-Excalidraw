@@ -4,6 +4,7 @@ import {
   getSearchableText,
   replaceTextMatches,
 } from "../actions/actionFindReplaceText";
+import { useUIAppState } from "../context/ui-appState";
 import { t } from "../i18n";
 
 import { useApp } from "./App.context";
@@ -14,6 +15,7 @@ import { FilledButton } from "./FilledButton";
 import type { TextSearchSource } from "../actions/actionFindReplaceText";
 import type {
   TextSearchMatch,
+  TextSearchQuery,
   TextSearchRequest,
   TextSearchResult,
 } from "../data/textSearch";
@@ -79,10 +81,28 @@ export const TextFindReplaceDialog = ({
   elementIds: readonly string[];
 }) => {
   const app = useApp();
-  const [pattern, setPattern] = useState("");
-  const [regex, setRegex] = useState(false);
-  const [flags, setFlags] = useState("");
-  const [replacement, setReplacement] = useState("");
+  const { textReplacementRules } = useUIAppState();
+  const [manualQuery, setManualQuery] = useState<TextSearchQuery>({
+    pattern: "",
+    regex: false,
+    flags: "",
+  });
+  const [manualReplacement, setManualReplacement] = useState("");
+  const [findRuleId, setFindRuleId] = useState("");
+  const [replacementRuleId, setReplacementRuleId] = useState("");
+  const findRule = textReplacementRules.find((rule) => rule.id === findRuleId);
+  const replacementRule = textReplacementRules.find(
+    (rule) => rule.id === replacementRuleId,
+  );
+  const query: TextSearchQuery =
+    findRule?.kind === "find"
+      ? { pattern: findRule.pattern, regex: true, flags: findRule.flags }
+      : manualQuery;
+  const { pattern, regex, flags } = query;
+  const replacement =
+    replacementRule?.kind === "replace"
+      ? replacementRule.replacement
+      : manualReplacement;
   const [results, setResults] = useState<SearchResults | null>(null);
   const [searching, setSearching] = useState(false);
   const [replaced, setReplaced] = useState<number | null>(null);
@@ -96,6 +116,12 @@ export const TextFindReplaceDialog = ({
     setSearching(false);
     setReplaced(null);
     setError(null);
+  };
+
+  const editQuery = (patch: Partial<TextSearchQuery>) => {
+    setManualQuery({ ...query, ...patch });
+    setFindRuleId("");
+    invalidateSearch();
   };
 
   const find = async (after?: { id: string; offset: number }) => {
@@ -114,7 +140,7 @@ export const TextFindReplaceDialog = ({
         app.ownerWindow,
         {
           texts: sources.map(({ text }) => text),
-          query: { pattern, regex, flags },
+          query,
         },
         current.signal,
       );
@@ -173,7 +199,7 @@ export const TextFindReplaceDialog = ({
       results.sources,
       all ? results.matches : [active],
       replacement,
-      regex,
+      regex || replacementRule?.kind === "replace",
     );
     if (!outcome) {
       invalidateSearch();
@@ -212,6 +238,50 @@ export const TextFindReplaceDialog = ({
           }
         }}
       >
+        {textReplacementRules.length > 0 && (
+          <details className="text-find-replace__rules">
+            <summary>{t("replacementRules.title")}</summary>
+            <div className="text-find-replace__rule-fields">
+              <label className="text-find-replace__field">
+                {t("replacementRules.findRule")}
+                <select
+                  value={findRuleId}
+                  onChange={(event) => {
+                    setFindRuleId(event.currentTarget.value);
+                    invalidateSearch();
+                  }}
+                >
+                  <option value="">{t("replacementRules.none")}</option>
+                  {textReplacementRules
+                    .filter(({ kind }) => kind === "find")
+                    .map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="text-find-replace__field">
+                {t("replacementRules.replaceRule")}
+                <select
+                  value={replacementRuleId}
+                  onChange={(event) =>
+                    setReplacementRuleId(event.currentTarget.value)
+                  }
+                >
+                  <option value="">{t("replacementRules.none")}</option>
+                  {textReplacementRules
+                    .filter(({ kind }) => kind === "replace")
+                    .map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
+          </details>
+        )}
         <label className="text-find-replace__field">
           {t("textSearch.find")}
           <input
@@ -219,10 +289,9 @@ export const TextFindReplaceDialog = ({
             value={pattern}
             spellCheck={false}
             autoComplete="off"
-            onChange={(event) => {
-              setPattern(event.currentTarget.value);
-              invalidateSearch();
-            }}
+            onChange={(event) =>
+              editQuery({ pattern: event.currentTarget.value })
+            }
           />
         </label>
         <div className="text-find-replace__options">
@@ -230,10 +299,9 @@ export const TextFindReplaceDialog = ({
             <input
               type="checkbox"
               checked={regex}
-              onChange={(event) => {
-                setRegex(event.currentTarget.checked);
-                invalidateSearch();
-              }}
+              onChange={(event) =>
+                editQuery({ regex: event.currentTarget.checked })
+              }
             />
             {t("textSearch.regex")}
           </label>
@@ -246,10 +314,9 @@ export const TextFindReplaceDialog = ({
                 placeholder="i"
                 spellCheck={false}
                 autoComplete="off"
-                onChange={(event) => {
-                  setFlags(event.currentTarget.value);
-                  invalidateSearch();
-                }}
+                onChange={(event) =>
+                  editQuery({ flags: event.currentTarget.value })
+                }
               />
             </label>
           )}
@@ -260,7 +327,10 @@ export const TextFindReplaceDialog = ({
             rows={2}
             spellCheck={false}
             value={replacement}
-            onChange={(event) => setReplacement(event.currentTarget.value)}
+            onChange={(event) => {
+              setManualReplacement(event.currentTarget.value);
+              setReplacementRuleId("");
+            }}
           />
         </label>
         <div className="text-find-replace__buttons">

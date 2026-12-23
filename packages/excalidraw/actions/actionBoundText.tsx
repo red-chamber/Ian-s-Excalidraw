@@ -4,7 +4,6 @@ import {
   TEXT_ALIGN,
   VERTICAL_ALIGN,
   arrayToMap,
-  isTransparent,
 } from "@excalidraw/common";
 import {
   getOriginalContainerHeightFromCache,
@@ -18,15 +17,11 @@ import {
   computeBoundTextPosition,
   computeContainerDimensionForBoundText,
   getBoundTextElement,
-  normalizeStickyNoteFontSize,
   redrawTextBoundingBox,
-  updateStickyNoteLayout,
 } from "@excalidraw/element";
 
 import {
-  hasBoundTextElement,
   isArrowElement,
-  isStickyNoteElement,
   isTextBindableContainer,
   isTextElement,
   isUsingAdaptiveRadius,
@@ -87,7 +82,6 @@ export const unbindTextFromContainer = (
   scene.mutateElement(boundTextElement as ExcalidrawTextElement, {
     containerId: null,
     autoResize: false,
-    baseFontSize: null,
     x,
     y,
     labelPosition: null,
@@ -98,12 +92,7 @@ export const unbindTextFromContainer = (
     ),
   });
 
-  if (isStickyNoteElement(container)) {
-    // an empty note sits at its base height; bound arrows follow
-    updateStickyNoteLayout(container, scene, {
-      renderEnvironment: app.renderEnvironment,
-    });
-  } else if (originalContainerHeight) {
+  if (originalContainerHeight) {
     scene.mutateElement(container, { height: originalContainerHeight });
   }
 };
@@ -206,20 +195,6 @@ export const actionBindText = register({
   },
 });
 
-/**
- * A note and its label share one ink: the text the user styled wins, unless it
- * is transparent (a note's label never is).
- */
-export const getStickyNoteInk = (
-  textElement: ExcalidrawTextElement,
-  container: ExcalidrawElement,
-) =>
-  isStickyNoteElement(container)
-    ? isTransparent(textElement.strokeColor)
-      ? container.strokeColor
-      : textElement.strokeColor
-    : null;
-
 /** binds the text to the (label-less) container, selecting the container */
 export const bindTextToContainer = (
   elements: readonly ExcalidrawElement[],
@@ -228,7 +203,6 @@ export const bindTextToContainer = (
   container: NonDeleted<ExcalidrawTextContainer>,
   app: AppClassProperties,
 ): ActionResult => {
-  const stickyInk = getStickyNoteInk(textElement, container);
   app.scene.mutateElement(textElement, {
     containerId: container.id,
     verticalAlign: VERTICAL_ALIGN.MIDDLE,
@@ -238,22 +212,12 @@ export const bindTextToContainer = (
     labelPosition: isArrowElement(container)
       ? DEFAULT_BOUND_TEXT_LABEL_POSITION
       : null,
-    ...(stickyInk
-      ? {
-          baseFontSize: normalizeStickyNoteFontSize(
-            textElement.baseFontSize ?? textElement.fontSize,
-          ),
-          strokeColor: stickyInk,
-        }
-      : null),
   });
   app.scene.mutateElement(container, {
     boundElements: (container.boundElements || []).concat({
       type: "text",
       id: textElement.id,
     }),
-    // the footer paints with the note's ink
-    ...(stickyInk ? { strokeColor: stickyInk } : null),
   });
   const originalContainerHeight = container.height;
   redrawTextBoundingBox(

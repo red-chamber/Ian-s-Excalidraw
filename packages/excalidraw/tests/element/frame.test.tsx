@@ -1518,7 +1518,7 @@ describe("arrows in frames", () => {
     mouse.moveTo(400, end[1]);
     mouse.moveTo(...end);
     mouse.up();
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
 
     const arrow = h.elements.find(
       (element): element is ExcalidrawArrowElement => element.type === "arrow",
@@ -1758,7 +1758,7 @@ describe("arrows in frames", () => {
     mouse.moveTo(400, 150);
     mouse.moveTo(100, 150);
     mouse.up();
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     const arrow = h.elements.find(
       (element): element is ExcalidrawElbowArrowElement =>
         element.type === "arrow",

@@ -1,10 +1,10 @@
-# Laser Pointer
+# Stroke Trail
 
 ## Usage
 
-    import { LaserPointer } from '@excalidraw/laser-pointer'
+    import { StrokeTrail } from '@excalidraw/stroke-trail'
 
-    const stroke = new LaserPointer(options)
+    const stroke = new StrokeTrail(options)
 
     stroke.addPoint([100, 200, 1])
     stroke.close()

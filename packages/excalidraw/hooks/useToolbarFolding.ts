@@ -5,12 +5,11 @@ import type { CustomizableToolbarTool } from "../toolbarPreferences";
 
 /**
  * Toolbar tools that may fold into the extra-tools dropdown when the toolbar
- * doesn't fit its column, in folding order (first folds first). Hand and
- * selection never fold.
+ * doesn't fit its column, in folding order (first folds first).
  */
 export const TOOLBAR_FOLD_ORDER = [
   "eraser",
-  "stickynote",
+  "lasso",
   "text",
   "freedraw",
   "line",
@@ -69,7 +68,7 @@ export const getToolbarFoldCount = (
  *
  * @param isCompact changes when a render changes the toolbar's own width
  *   (compact ⇄ full styles panel), so the track follows in the same commit.
- *   Other changes of its width (e.g. the collab laser button appearing) are
+ *   Other changes of its width  are
  *   picked up by observing it, a frame later.
  */
 export const useToolbarFolding = (
@@ -83,15 +82,9 @@ export const useToolbarFolding = (
   const foldOrder = useMemo(
     () => [
       ...[...extraTools].reverse(),
-      ...TOOLBAR_FOLD_ORDER.filter(
-        (type) =>
-          !hiddenTools.includes(type) ||
-          (type === "freedraw" &&
-            isCompact &&
-            !hiddenTools.includes("autoshape")),
-      ),
+      ...TOOLBAR_FOLD_ORDER.filter((type) => !hiddenTools.includes(type)),
     ],
-    [hiddenTools, isCompact, extraTools],
+    [hiddenTools, extraTools],
   );
   const renderedCount = Math.min(foldedCount, foldOrder.length);
 
@@ -187,7 +180,7 @@ export const useToolbarFolding = (
     let frame = 0;
     const observer = new ResizeObserver((entries) => {
       // the toolbar resizes when tools fold (same track), or when its own
-      // content changes (e.g. the collab laser button, a forced tool hiding
+      // content changes (e.g. a forced tool hiding
       // the lock button)
       if (
         entries.some((entry) => entry.target === row) &&

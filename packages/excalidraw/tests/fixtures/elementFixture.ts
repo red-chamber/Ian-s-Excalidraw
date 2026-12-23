@@ -37,10 +37,6 @@ export const rectangleFixture: ExcalidrawElement = {
   ...elementBase,
   type: "rectangle",
 };
-export const embeddableFixture: ExcalidrawElement = {
-  ...elementBase,
-  type: "embeddable",
-};
 export const ellipseFixture: ExcalidrawElement = {
   ...elementBase,
   type: "ellipse",
@@ -60,7 +56,6 @@ export const textFixture: ExcalidrawElement = {
   ...elementBase,
   type: "text",
   fontSize: 20,
-  baseFontSize: null,
   fontFamily: DEFAULT_FONT_FAMILY,
   strokeColor: "#1e1e1e",
   text: "original text",

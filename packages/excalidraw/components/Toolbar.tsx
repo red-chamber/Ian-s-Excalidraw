@@ -4,7 +4,6 @@ import { t } from "../i18n";
 import {
   CUSTOMIZABLE_TOOLBAR_TOOLS,
   getDefaultMoreTools,
-  getPrimarySelectionTool,
   isToolbarToolAvailable,
 } from "../toolbarPreferences";
 
@@ -21,27 +20,21 @@ import {
   DiamondToolButton,
   EllipseToolButton,
   EraserToolButton,
-  FreedrawToolPopover,
   FreedrawToolButton,
-  HandToolButton,
   LassoToolButton,
   LineToolButton,
   RectangleToolButton,
-  SelectionToolButton,
-  SelectionToolPopover,
-  StickyNoteToolButton,
   TextToolButton,
   ToolbarToolButton,
 } from "./Tools";
 
 import type { CustomizableToolbarTool } from "../toolbarPreferences";
-import type { AppClassProperties, AppState, UIAppState } from "../types";
+import type { AppClassProperties, UIAppState } from "../types";
 
 /** The main (desktop/tablet) toolbar island. */
 export const Toolbar = ({
   app,
   appState,
-  setAppState,
   onPenModeToggle,
   onLockToggle,
   heading,
@@ -50,7 +43,6 @@ export const Toolbar = ({
 }: {
   app: AppClassProperties;
   appState: UIAppState;
-  setAppState: React.Component<any, AppState>["setState"];
   onPenModeToggle: AppClassProperties["togglePenMode"];
   onLockToggle: () => void;
   heading: React.ReactNode;
@@ -60,33 +52,25 @@ export const Toolbar = ({
   const editorInterface = useEditorInterface();
   const mode = useStylesPanelMode();
   const isCompactStylesPanel = mode === "compact";
-  const { activeTool, toolbarHiddenTools, toolbarPinnedTools } = appState;
+  const { activeTool, toolbarHiddenTools } = appState;
   const toolProps = { app, activeTool };
 
   const shown = (type: CustomizableToolbarTool) =>
     !toolbarHiddenTools.includes(type) && isToolbarToolAvailable(app, type);
   const fits = (type: CustomizableToolbarTool) => !foldedTools.includes(type);
   const shows = (type: CustomizableToolbarTool) => shown(type) && fits(type);
-  const primarySelectionTool = getPrimarySelectionTool(appState);
   const visibleExtraTools = extraToolbarTools.filter(fits);
-  const showAutoshapeInGroup =
-    isCompactStylesPanel && shows("autoshape") && fits("freedraw");
   const moreTools = [
     ...CUSTOMIZABLE_TOOLBAR_TOOLS.filter((type) => !shows(type)),
-    ...getDefaultMoreTools(mode, primarySelectionTool).filter(
+    ...getDefaultMoreTools(mode).filter(
       (type) => !visibleExtraTools.includes(type),
     ),
-    ...(isCompactStylesPanel &&
-    (!showAutoshapeInGroup || !toolbarPinnedTools.includes("autoshape"))
-      ? ["autoshape" as const]
-      : []),
   ];
 
   return (
     <Island
       padding={1}
       className={clsx("App-toolbar", {
-        "zen-mode": appState.zenModeEnabled,
         "App-toolbar--compact": isCompactStylesPanel,
       })}
       data-viewport-ui="top"
@@ -122,28 +106,15 @@ export const Toolbar = ({
           </>
         )}
 
-        {shown("hand") && <HandToolButton {...toolProps} hideKeyBinding />}
-        {isCompactStylesPanel ? (
-          <SelectionToolPopover {...toolProps} setAppState={setAppState} />
-        ) : primarySelectionTool === "lasso" ? (
-          <LassoToolButton {...toolProps} />
-        ) : primarySelectionTool === "selection" ? (
-          <SelectionToolButton {...toolProps} />
-        ) : null}
+        {shows("lasso") && <LassoToolButton {...toolProps} />}
         {app.props.UIOptions.shapeTextOnly && <ElementSelectionModeButton />}
         {shows("rectangle") && <RectangleToolButton {...toolProps} />}
         {shows("diamond") && <DiamondToolButton {...toolProps} />}
         {shows("ellipse") && <EllipseToolButton {...toolProps} />}
         {shows("arrow") && <ArrowToolButton {...toolProps} />}
         {shows("line") && <LineToolButton {...toolProps} />}
-        {fits("freedraw") &&
-          (isCompactStylesPanel ? (
-            <FreedrawToolPopover {...toolProps} />
-          ) : (
-            shown("freedraw") && <FreedrawToolButton {...toolProps} />
-          ))}
+        {shows("freedraw") && <FreedrawToolButton {...toolProps} />}
         {shows("text") && <TextToolButton {...toolProps} />}
-        {shows("stickynote") && <StickyNoteToolButton {...toolProps} />}
         {shows("eraser") && <EraserToolButton {...toolProps} />}
         {visibleExtraTools.map((type) => (
           <ToolbarToolButton key={type} type={type} {...toolProps} />
@@ -158,7 +129,6 @@ export const Toolbar = ({
           app={app}
           activeTool={activeTool}
           tools={moreTools}
-          alsoOnToolbar={showAutoshapeInGroup ? ["autoshape"] : []}
         />
       </Stack.Row>
     </Island>

@@ -110,6 +110,7 @@ export const actionClearCanvas = register({
         ...getDefaultAppState(app.ownerWindow),
         files: {},
         ...(app.props.UIOptions.shapeTextOnly && {
+          name: appState.name,
           currentItemFontSize: appState.currentItemFontSize,
           currentItemShapeTextColor: appState.currentItemShapeTextColor,
         }),
@@ -125,6 +126,8 @@ export const actionClearCanvas = register({
         stats: appState.stats,
         colorTopPicks: appState.colorTopPicks,
         fontTopPicks: appState.fontTopPicks,
+        textFormatLibrary: appState.textFormatLibrary,
+        textReplacementRules: appState.textReplacementRules,
         toolbarHiddenTools: appState.toolbarHiddenTools,
         toolbarPinnedTools: appState.toolbarPinnedTools,
         activeTool:

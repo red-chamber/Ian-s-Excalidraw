@@ -39,7 +39,7 @@ The Excalidraw editor (npm package) supports:
 - 💯 **Free and open source**: MIT licensed.
 - 🎨 **Infinite canvas**: zoom and pan without running out of room, with a minimap to find your way around.
 - ✍️ **Hand-drawn style**: shapes, arrows and text that look sketched, with a choice of fonts, in light or dark mode.
-- ⚒️ **Wide range of tools**: rectangle, diamond, ellipse, arrow, line, free-draw, text, sticky notes, frames, web embeds, laser pointer, eraser and more.
+- ⚒️ **Wide range of tools**: rectangle, diamond, ellipse, arrow, line, free-draw, text, frames, eraser and more.
 - ➡️ **Arrows that follow your shapes**: arrow binding, labeled arrows and elbow arrows.
 - 🔀 **Flowcharts from the keyboard**: Ctrl/Cmd+arrow keys add the next node, Alt+arrow keys move between nodes.
 - 🧜 **Mermaid diagrams**: paste a Mermaid definition and get shapes you can keep editing, with [Mermaid to Excalidraw](https://github.com/excalidraw/mermaid-to-excalidraw).

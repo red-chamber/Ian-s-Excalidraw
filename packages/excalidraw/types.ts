@@ -18,7 +18,6 @@ import type {
   ExcalidrawElement,
   ExcalidrawArrowElement,
   Theme,
-  ExcalidrawEmbeddableElement,
   ExcalidrawMagicFrameElement,
   ExcalidrawFrameLikeElement,
   OrderedExcalidrawElement,
@@ -48,7 +47,6 @@ import type {
   BoxSelectionMode,
   PointerCoords,
   FrameNameBounds,
-  EmbedsValidationStatus,
   PendingExcalidrawElements,
   Offsets,
 } from "@excalidraw/element/types";
@@ -57,7 +55,6 @@ import type { ActiveTool } from "@excalidraw/element/types";
 
 import type {
   ElementsState,
-  EmbeddableValidator,
   GenerateLinkForSelection,
   ImageCache,
   OriginalElementsMap,
@@ -116,7 +113,6 @@ export type {
   BoxSelectionMode,
   PointerCoords,
   FrameNameBounds,
-  EmbedsValidationStatus,
   PendingExcalidrawElements,
   Offsets,
 };
@@ -158,20 +154,9 @@ export type Collaborator = Readonly<{
 export type CollaboratorPointer = {
   x: number;
   y: number;
-  tool: "pointer" | "laser";
-  /**
-   * Whether to render cursor + username. Useful when you only want to render
-   * laser trail.
-   *
-   * @default true
-   */
+  tool: "pointer";
+  /** Whether to show the collaborator cursor and name. */
   renderCursor?: boolean;
-  /**
-   * Explicit laser color.
-   *
-   * @default string collaborator's cursor color
-   */
-  laserColor?: string;
 };
 
 export type SidebarName = string;
@@ -224,7 +209,7 @@ export type InteractiveCanvasAppState = Readonly<
     openSidebar?: AppState["openSidebar"];
     activeTool: AppState["activeTool"];
     // renderInteractiveScene
-    activeEmbeddable: AppState["activeEmbeddable"];
+    activeIframe: AppState["activeIframe"];
     selectionElement: AppState["selectionElement"];
     selectedGroupIds: AppState["selectedGroupIds"];
     selectedLinearElement: AppState["selectedLinearElement"];
@@ -241,7 +226,6 @@ export type InteractiveCanvasAppState = Readonly<
     collaborators: AppState["collaborators"];
     // SnapLines
     snapLines: AppState["snapLines"];
-    zenModeEnabled: AppState["zenModeEnabled"];
     editingTextElement: AppState["editingTextElement"];
     // Cropping
     isCropping: AppState["isCropping"];
@@ -317,7 +301,7 @@ export interface AppState extends ElementsState {
   showWelcomeScreen: boolean;
   isLoading: boolean;
   errorMessage: React.ReactNode;
-  activeEmbeddable: {
+  activeIframe: {
     element: NonDeletedExcalidrawElement;
     state: "hover" | "active";
   } | null;
@@ -387,12 +371,12 @@ export interface AppState extends ElementsState {
   exportEmbedScene: boolean;
   exportWithDarkMode: boolean;
   exportScale: number;
-  currentItemStickynoteStrokeColor: string;
-  currentItemStickynoteBackgroundColor: string;
   currentItemStrokeVariability: StrokeVariability;
   currentItemFontFamily: FontFamily;
   currentItemFontSize: number;
   currentItemShapeTextColor: string;
+  currentItemCardStrokeColor: string;
+  elementSelectionSidebarWidth: number;
   currentItemTextAlign: TextAlign;
   currentHoveredFontFamily: FontFamily | null;
   currentItemArrowType: ArrowType;
@@ -421,6 +405,8 @@ export interface AppState extends ElementsState {
     | { name: "commandPalette" }
     | { name: "settings" }
     | { name: "customizeToolbar" }
+    | { name: "insertTable" }
+    | { name: "editTable"; elementId: string; cellIndex?: number }
     | { name: "editFormula"; elementId: ExcalidrawElement["id"] }
     | { name: "findReplaceText"; elementIds: readonly string[] }
     | { name: "elementLinkSelector"; sourceElementId: ExcalidrawElement["id"] }
@@ -443,7 +429,6 @@ export interface AppState extends ElementsState {
     /** a link-like button after the message; it closes the toast, too */
     action?: { label: string; onClick: () => void };
   } | null;
-  zenModeEnabled: boolean;
   minimapEnabled: boolean;
   gridStep: number;
 
@@ -485,15 +470,10 @@ export interface AppState extends ElementsState {
   colorTopPicks: {
     elementStroke: readonly string[] | null;
     elementBackground: readonly string[] | null;
-    /** the bucket-fill tool keeps a list separate from `elementBackground`
-     * even though both drive `currentItemBackgroundColor` (its defaults and
-     * use case differ — no transparent) */
-    bucketFill: readonly string[] | null;
-    /** sticky notes are their own color domain (own defaults, own picks) */
-    stickyNoteStroke: readonly string[] | null;
-    stickyNoteBackground: readonly string[] | null;
   };
   colorLibrary: import("./colorLibrary").ColorLibrary | null;
+  textFormatLibrary: readonly import("./textFormatLibrary").TextFormatPreset[];
+  textReplacementRules: readonly import("./textReplacementRules").TextReplacementRule[];
   /** user-customized font-picker top picks (pinned via drag & drop from the
    * font picker popup). `null` means no customization (defaults are used) */
   fontTopPicks: readonly FontFamily[] | null;
@@ -785,7 +765,7 @@ export type InteractionConfig = {
      */
     links?: boolean;
     /**
-     * Embeddable & iframe elements stay interactive — hovering & clicking
+     * Generated iframe elements stay interactive — hovering & clicking
      * activates them so their content can be used, same as in view mode.
      *
      * @default false
@@ -834,14 +814,6 @@ export type InteractionConfig = {
      * drag, while wheel input (and wheel-button drag) still pans/zooms.
      */
     tools?: {
-      /**
-       * The laser pointer stays usable — pointer strokes draw laser trails
-       * and pointer positions keep broadcasting via `onPointerUpdate`, so
-       * e.g. collaborators see a presenter's laser & cursor.
-       *
-       * @default false
-       */
-      laser?: boolean;
       /**
        * Custom tools (`activeTool.type === "custom"`) stay usable — the
        * editor keeps dispatching `onPointerDown` / `onPointerUp` for them.
@@ -970,9 +942,11 @@ export interface ExcalidrawProps {
    * Invoked once the initial scene is loaded.
    */
   onInitialize?: (api: ExcalidrawImperativeAPI) => void;
+  /** Called before a file import replaces the current scene. Return false to cancel. */
+  onBeforeSceneReplace?: () => boolean | Promise<boolean>;
   isCollaborating?: boolean;
   onPointerUpdate?: (payload: {
-    pointer: { x: number; y: number; tool: "pointer" | "laser" };
+    pointer: { x: number; y: number; tool: "pointer" };
     button: "down" | "up";
     pointersMap: Gesture["pointers"];
   }) => void;
@@ -1089,7 +1063,6 @@ export interface ExcalidrawProps {
   activeTool?:
     | { type: Exclude<ToolType, "image"> }
     | { type: "custom"; customType: string };
-  zenModeEnabled?: boolean;
   gridModeEnabled?: boolean;
   objectsSnapModeEnabled?: boolean;
   libraryReturnUrl?: string;
@@ -1128,11 +1101,6 @@ export interface ExcalidrawProps {
   onScrollChange?: (scrollX: number, scrollY: number, zoom: Zoom) => void;
   onUserFollow?: (payload: OnUserFollowedPayload) => void;
   children?: React.ReactNode;
-  validateEmbeddable?: EmbeddableValidator;
-  renderEmbeddable?: (
-    element: NonDeleted<ExcalidrawEmbeddableElement>,
-    appState: AppState,
-  ) => JSX.Element | null;
   aiEnabled?: boolean;
   showDeprecatedFonts?: boolean;
   /**
@@ -1344,20 +1312,17 @@ export type AppClassProperties = {
   toggleLock: App["toggleLock"];
   setActiveTool: App["setActiveTool"];
   setOpenDialog: App["setOpenDialog"];
-  insertEmbeddableElement: App["insertEmbeddableElement"];
+  insertTable: App["insertTable"];
   onMagicframeToolSelect: App["onMagicframeToolSelect"];
   getName: App["getName"];
   dismissLinearEditor: App["dismissLinearEditor"];
   flowchart: App["flowchart"];
-  drawShape: App["drawShape"];
   arrowText: App["arrowText"];
   text: App["text"];
   textTool: App["textTool"];
   cursor: App["cursor"];
   ellipseArc: App["ellipseArc"];
-  bucketFill: App["bucketFill"];
   duplicate: App["duplicate"];
-  toolDrag: App["toolDrag"];
   activeResizeHandle: App["activeResizeHandle"];
   selectionTool: App["selectionTool"];
   actionManager: App["actionManager"];

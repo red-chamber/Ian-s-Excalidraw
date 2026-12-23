@@ -319,7 +319,7 @@ export const actionDeleteSelected = register<{
         }),
         multiElement: null,
         newElement: null,
-        activeEmbeddable: null,
+        activeIframe: null,
         selectedLinearElement: null,
       },
       captureUpdate: isSomeElementSelected(

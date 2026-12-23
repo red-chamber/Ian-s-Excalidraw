@@ -446,6 +446,9 @@ export const actionLoadScene = register({
         appState: loadedAppState,
         files,
       } = await loadFromJSON(appState, elements);
+      if ((await app.props.onBeforeSceneReplace?.()) === false) {
+        return false;
+      }
       return {
         elements: app.props.UIOptions.shapeTextOnly
           ? mergeLegacyShapeFills(loadedElements)

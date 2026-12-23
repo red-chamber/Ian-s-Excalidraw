@@ -337,9 +337,9 @@ importers:
         specifier: 1.2.0
         version: 1.2.0
     devDependencies:
-      '@excalidraw/laser-pointer':
+      '@excalidraw/stroke-trail':
         specifier: workspace:*
-        version: link:../laser-pointer
+        version: link:../stroke-trail
       '@testing-library/dom':
         specifier: 10.4.0
         version: 10.4.0
@@ -382,9 +382,9 @@ importers:
       '@excalidraw/history':
         specifier: workspace:*
         version: link:../history
-      '@excalidraw/laser-pointer':
+      '@excalidraw/stroke-trail':
         specifier: workspace:*
-        version: link:../laser-pointer
+        version: link:../stroke-trail
       '@excalidraw/math':
         specifier: workspace:*
         version: link:../math
@@ -549,7 +549,7 @@ importers:
         specifier: workspace:*
         version: link:../element
 
-  packages/laser-pointer: {}
+  packages/stroke-trail: {}
 
   packages/math: {}
 
@@ -568,9 +568,9 @@ importers:
       '@braintree/sanitize-url':
         specifier: 6.0.2
         version: 6.0.2
-      '@excalidraw/laser-pointer':
+      '@excalidraw/stroke-trail':
         specifier: workspace:*
-        version: link:../laser-pointer
+        version: link:../stroke-trail
       browser-fs-access:
         specifier: 0.38.0
         version: 0.38.0

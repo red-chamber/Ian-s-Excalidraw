@@ -193,17 +193,16 @@ const addFrameLabelsAsTextElements = (
                 removeDarkModeFilter(FRAME_STYLE.nameColorDarkTheme)
               : FRAME_STYLE.nameColorLightTheme),
           text: getFrameLikeTitle(element),
+          customData: {
+            frameTitle: true,
+            ...(titleStyle?.color && { preserveColors: true }),
+            ...(titleStyle?.outlineWidth && {
+              frameTitleOutlineWidth: titleStyle.outlineWidth,
+            }),
+          },
           renderEnvironment: opts.renderEnvironment,
         });
       textElement.y -= textElement.height;
-      if (titleStyle?.color) {
-        textElement.customData = {
-          preserveColors: true,
-          ...(titleStyle.outlineWidth && {
-            frameTitleOutlineWidth: titleStyle.outlineWidth,
-          }),
-        };
-      }
 
       textElement = truncateText(
         textElement,
@@ -1061,8 +1060,6 @@ const exportToCanvas = async ({
       imageCache,
       renderGrid: false,
       isExporting: true,
-      // empty disables embeddable rendering
-      embedsValidationStatus: new Map(),
       elementsPendingErasure: new Set(),
       pendingFlowchartNodes: null,
       theme,
@@ -1090,10 +1087,6 @@ type ExportToSvgConfig = Pick<
   | "fontResolvers"
 > &
   ExportSizeConfig & {
-    /**
-     * if true, all embeddables passed in will be rendered when possible.
-     */
-    renderEmbeddables?: boolean;
     skipInliningFonts?: true;
     reuseImages?: boolean;
     /**
@@ -1297,8 +1290,6 @@ const exportToSvg = async ({
 
   const rsvg = rough.svg(svgRoot);
 
-  const renderEmbeddables = config?.renderEmbeddables ?? false;
-
   // when exporting a frame, clip everything drawn to it (its clip path has
   // square corners), as the export may be larger than the frame
   let elementsRoot: SVGElement = svgRoot;
@@ -1320,16 +1311,8 @@ const exportToSvg = async ({
       isExporting: true,
       renderEnvironment,
       exportWithDarkMode,
-      renderEmbeddables,
       frameRendering,
       canvasBackgroundColor: backgroundColor,
-      embedsValidationStatus: renderEmbeddables
-        ? new Map(
-            elementsForRender
-              .filter((element) => isFrameLikeElement(element))
-              .map((element) => [element.id, true]),
-          )
-        : new Map(),
       reuseImages: config?.reuseImages ?? true,
       theme,
     },

@@ -153,9 +153,7 @@ export const getContextProperties = (
   const actionOrigin = commonOnly ? "ui" : "contextMenu";
   const transparent = isTransparent(first.backgroundColor);
   const separateOpacity = selected.every(supportsIndependentBackground);
-  const canUseTransparent =
-    common((element) => element.type !== "stickynote") &&
-    first.type !== "stickynote";
+  const canUseTransparent = common((element) => true);
   const menus: ContextMenuSubmenu[] = [
     {
       name: "objectStyle",
@@ -239,7 +237,7 @@ export const getContextProperties = (
                     }
                   />
                 )}
-                {first.type !== "stickynote" && !state.colorLibrary && (
+                {!state.colorLibrary && (
                   <label>
                     {t("labels.transparentFill")}
                     <input
@@ -323,7 +321,7 @@ export const getContextProperties = (
               if (!isTextElement(element)) {
                 return null;
               }
-              const baseSize = element.baseFontSize ?? element.fontSize;
+              const baseSize = element.fontSize;
               return applyToAllText
                 ? getCommonTextStyleValue(
                     element.textStyles ?? [],

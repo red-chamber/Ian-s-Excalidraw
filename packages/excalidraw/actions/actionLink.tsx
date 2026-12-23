@@ -1,7 +1,4 @@
-import {
-  getNonDeletedElements,
-  isEmbeddableElement,
-} from "@excalidraw/element";
+import { getNonDeletedElements } from "@excalidraw/element";
 
 import { KEYS } from "@excalidraw/common";
 
@@ -52,11 +49,7 @@ export const actionLink = register({
         aria-label={t(
           getContextMenuLabel(getNonDeletedElements(elements), appState),
         )}
-        title={`${
-          isEmbeddableElement(elements[0])
-            ? t("labels.link.labelEmbed")
-            : t("labels.link.label")
-        } - ${getShortcutKey("CtrlOrCmd+K")}`}
+        title={`${t("labels.link.label")} - ${getShortcutKey("CtrlOrCmd+K")}`}
         onSelect={() => updateData(null)}
         checked={selectedElements.length === 1 && !!selectedElements[0].link}
       />

@@ -1,8 +1,20 @@
-import { isShapeTextContainer, isStickyNoteElement } from "@excalidraw/element";
+import { isShapeTextContainer, isTableElement } from "@excalidraw/element";
 
 import type { NonDeletedExcalidrawElement } from "@excalidraw/element/types";
 
 export const ELEMENT_SELECTION_SIDEBAR = "element-selection";
+
+export const getElementSelectionSidebarWidth = (
+  requested: number,
+  available: number,
+) =>
+  Math.min(
+    Math.max(
+      160,
+      Math.min(620, available - 16, Math.max(320, available * 0.7)),
+    ),
+    Math.max(240, Number.isFinite(requested) ? requested : 360),
+  );
 
 const displayIds = new WeakMap<
   readonly NonDeletedExcalidrawElement[],
@@ -21,10 +33,11 @@ export const getElementDisplayIds = (
   const counts = new Map<string, number>();
   const ids = new Map<string, string>();
   for (const element of elements) {
-    const prefix =
-      isShapeTextContainer(element) || isStickyNoteElement(element)
-        ? "card"
-        : element.type;
+    const prefix = isTableElement(element)
+      ? "table"
+      : isShapeTextContainer(element)
+      ? "card"
+      : element.type;
     const count = (counts.get(prefix) ?? 0) + 1;
     counts.set(prefix, count);
     ids.set(element.id, `${prefix}-${count}`);

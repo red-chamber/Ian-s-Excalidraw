@@ -1,10 +1,8 @@
 import type { StylesPanelMode } from "@excalidraw/common";
 
-import type { AppClassProperties, AppState } from "./types";
+import type { AppClassProperties } from "./types";
 
 export const CUSTOMIZABLE_TOOLBAR_TOOLS = [
-  "hand",
-  "selection",
   "lasso",
   "rectangle",
   "diamond",
@@ -12,15 +10,11 @@ export const CUSTOMIZABLE_TOOLBAR_TOOLS = [
   "arrow",
   "line",
   "freedraw",
-  "autoshape",
   "text",
-  "stickynote",
   "eraser",
   "image",
   "frame",
-  "embeddable",
-  "laser",
-  "bucketfill",
+  "table",
   "mermaid",
   "magicframe",
 ] as const;
@@ -34,33 +28,11 @@ export const restoreToolbarTools = (
   return CUSTOMIZABLE_TOOLBAR_TOOLS.filter((type) => tools.has(type));
 };
 
-export const getPrimarySelectionTool = ({
-  preferredSelectionTool,
-  toolbarHiddenTools,
-}: Pick<AppState, "preferredSelectionTool" | "toolbarHiddenTools">) => {
-  const preferred = preferredSelectionTool.type;
-  const other = preferred === "selection" ? "lasso" : "selection";
-  return !toolbarHiddenTools.includes(preferred)
-    ? preferred
-    : !toolbarHiddenTools.includes(other)
-    ? other
-    : null;
-};
-
 export const getDefaultMoreTools = (
   mode: StylesPanelMode,
-  primarySelectionTool: "selection" | "lasso" | null,
 ): readonly CustomizableToolbarTool[] => [
-  ...(mode !== "mobile"
-    ? (["image", "frame"] as const)
-    : (["stickynote"] as const)),
-  "embeddable",
-  ...(mode === "full" ? (["autoshape"] as const) : []),
-  "laser",
-  "bucketfill",
-  ...(mode === "full"
-    ? ([primarySelectionTool === "lasso" ? "selection" : "lasso"] as const)
-    : []),
+  ...(mode === "mobile" ? [] : (["image", "frame"] as const)),
+  "table",
   "mermaid",
   "magicframe",
 ];
@@ -69,6 +41,9 @@ export const isToolbarToolAvailable = (
   app: AppClassProperties,
   type: CustomizableToolbarTool,
 ) => {
+  if (type === "table") {
+    return !!app.props.UIOptions.shapeTextOnly;
+  }
   if (type === "text" && app.props.UIOptions.shapeTextOnly) {
     return false;
   }

@@ -1,0 +1,56 @@
+.excalidraw .text-replacement-library {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--default-border-color);
+  font-size: 0.875rem;
+
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  form,
+  label {
+    display: grid;
+    gap: 0.35rem;
+  }
+
+  form,
+  > label {
+    margin-block-start: 0.55rem;
+  }
+
+  input,
+  select,
+  textarea,
+  button {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    padding: 0.35rem 0.45rem;
+    color: var(--text-primary-color);
+    background: var(--island-bg-color);
+    border: 1px solid var(--default-border-color);
+    border-radius: 0.3rem;
+    font: inherit;
+  }
+
+  textarea {
+    resize: vertical;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-block-start: 0.25rem;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  p[role="alert"] {
+    margin: 0;
+    color: var(--color-danger);
+    overflow-wrap: anywhere;
+  }
+}

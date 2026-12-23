@@ -27,11 +27,7 @@ import {
   applyDarkModeFilter,
   isTransparent,
   isSafari,
-  STICKY_NOTE_EDGE_SHADOW_OPACITY,
-  STICKY_NOTE_EDGE_SHADOW_WIDTH,
-  STICKY_NOTE_FOOTER,
   TEXT_RENDERING,
-  STICKY_NOTE_SHADOW_OPACITY,
   DEFAULT_ZOOM,
 } from "@excalidraw/common";
 
@@ -42,6 +38,12 @@ import type { RoughCanvas } from "@excalidraw/sloppy";
 import { getCreatePath, getRenderEnvironment } from "./renderEnvironment";
 import { getMathLineOffset } from "./mathText";
 import { drawMathRun } from "./mathTextRender";
+import {
+  getTableCellText,
+  getTableGridLines,
+  isTableElement,
+  TABLE_FONT_FAMILY,
+} from "./table";
 
 import { getElementAbsoluteCoords, getElementBounds } from "./bounds";
 import { getUncroppedImageElement } from "./cropElement";
@@ -70,11 +72,6 @@ import { getContainingFrame } from "./frame";
 import { getCornerRadius } from "./utils";
 
 import { ShapeCache, hasIndependentBackground } from "./shape";
-import {
-  getStickyNoteFooter,
-  getStickyNotePathCommands,
-  type StickyNotePathCommand,
-} from "./stickyNote";
 
 import { elementWithCanvasCache } from "./renderCache";
 
@@ -390,50 +387,6 @@ const drawImagePlaceholder = (
   );
 };
 
-const drawStickyNotePath = (
-  context: CanvasRenderingContext2D,
-  commands: StickyNotePathCommand[],
-) => {
-  context.beginPath();
-  for (const command of commands) {
-    if (command.type === "move") {
-      context.moveTo(command.point.x, command.point.y);
-    } else if (command.type === "line") {
-      context.lineTo(command.point.x, command.point.y);
-    } else {
-      context.quadraticCurveTo(
-        command.control.x,
-        command.control.y,
-        command.point.x,
-        command.point.y,
-      );
-    }
-  }
-  context.closePath();
-};
-
-const fillStickyNoteShape = (
-  context: CanvasRenderingContext2D,
-  commands: StickyNotePathCommand[],
-) => {
-  drawStickyNotePath(context, commands);
-  context.fill();
-};
-
-const strokeStickyNoteEdge = (
-  context: CanvasRenderingContext2D,
-  commands: StickyNotePathCommand[],
-) => {
-  context.save();
-  drawStickyNotePath(context, commands);
-  context.clip();
-  context.lineWidth = STICKY_NOTE_EDGE_SHADOW_WIDTH * 2;
-  context.strokeStyle = `rgba(0, 0, 0, ${STICKY_NOTE_EDGE_SHADOW_OPACITY})`;
-  drawStickyNotePath(context, commands);
-  context.stroke();
-  context.restore();
-};
-
 /**
  * `save()`s the context around `draw`, restoring it even when `draw` throws:
  * the scene renderer logs a failing element and carries on, and the element
@@ -458,51 +411,50 @@ const drawElementOnCanvas = (
   renderConfig: StaticCanvasRenderConfig,
 ) => {
   switch (element.type) {
-    case "stickynote": {
-      withSavedContext(context, () => {
-        if (!isTransparent(element.backgroundColor)) {
-          context.fillStyle = `rgba(0, 0, 0, ${STICKY_NOTE_SHADOW_OPACITY})`;
-          fillStickyNoteShape(
-            context,
-            getStickyNotePathCommands(element, { shadow: true }),
-          );
-
-          const commands = getStickyNotePathCommands(element);
-          context.fillStyle = applyDarkModeFilter(
-            element.backgroundColor,
-            renderConfig.theme === THEME.DARK,
-          );
-          fillStickyNoteShape(context, commands);
-          strokeStickyNoteEdge(context, commands);
-        }
-
-        // the label is absolute, so this cached canvas only goes stale at a
-        // year boundary — and is regenerated on the next zoom, theme or
-        // element change anyway
-        const footer = getStickyNoteFooter(element);
-        if (footer) {
-          context.font = `${STICKY_NOTE_FOOTER.fontSize}px ${STICKY_NOTE_FOOTER.fontFamily}`;
-          context.textAlign = "right";
-          context.textBaseline = "alphabetic";
-          context.fillStyle = applyDarkModeFilter(
-            element.strokeColor,
-            renderConfig.theme === THEME.DARK,
-          );
-          context.globalAlpha *= STICKY_NOTE_FOOTER.opacity;
-          context.fillText(footer.text, footer.x, footer.y);
-        }
-      });
-      break;
-    }
     case "rectangle":
     case "iframe":
-    case "embeddable":
     case "diamond":
     case "ellipse": {
       context.lineJoin = "round";
       context.lineCap = "round";
 
       rc.draw(ShapeCache.generateElementShape(element, renderConfig));
+      if (isTableElement(element)) {
+        const dark = renderConfig.theme === THEME.DARK;
+        withSavedContext(context, () => {
+          if (hasIndependentBackground(element)) {
+            context.globalAlpha *= element.opacity / 100;
+          }
+          context.strokeStyle = applyDarkModeFilter(element.strokeColor, dark);
+          context.lineWidth = element.strokeWidth;
+          context.beginPath();
+          const environment = getRenderEnvironment(renderConfig.renderEnvironment);
+          for (const [x1, y1, x2, y2] of getTableGridLines(element, environment)) {
+            context.moveTo(x1, y1);
+            context.lineTo(x2, y2);
+          }
+          context.stroke();
+
+          context.fillStyle = applyDarkModeFilter("#000000", dark);
+          context.textAlign = "left";
+          context.textBaseline = "alphabetic";
+          for (const cell of getTableCellText(element, environment)) {
+            withSavedContext(context, () => {
+              context.font = `${cell.fontSize}px ${TABLE_FONT_FAMILY}`;
+              context.beginPath();
+              context.rect(cell.x, cell.y, cell.width, cell.height);
+              context.clip();
+              cell.lines.forEach((line, index) =>
+                context.fillText(
+                  line,
+                  cell.x,
+                  cell.y + cell.lineHeight * (index + 0.8),
+                ),
+              );
+            });
+          }
+        });
+      }
       break;
     }
     case "arrow":
@@ -1299,15 +1251,13 @@ const drawElement = (
       break;
     }
     case "rectangle":
-    case "stickynote":
     case "diamond":
     case "ellipse":
     case "line":
     case "arrow":
     case "image":
     case "text":
-    case "iframe":
-    case "embeddable": {
+    case "iframe": {
       if (renderConfig.isExporting) {
         const [x1, y1, x2, y2] = getElementAbsoluteCoords(element, elementsMap);
         const centerX = (x1 + x2) / 2;

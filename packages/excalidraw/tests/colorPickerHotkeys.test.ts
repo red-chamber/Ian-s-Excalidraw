@@ -34,8 +34,7 @@ const handlerArgs = (
 describe("color picker hotkeys", () => {
   it("reports an excluded (hidden) entry's hotkey as handled without selecting it", () => {
     // regression: returning "unhandled" let the key escape the modal and hit
-    // global shortcuts (`q` toggles the tool lock; see the integration
-    // regression in bucketFill.test.tsx)
+    // global shortcuts.
     const onChange = vi.fn();
     const palette = {
       transparent: COLOR_PALETTE.transparent,

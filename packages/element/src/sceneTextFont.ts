@@ -3,13 +3,9 @@ import { arrayToMap } from "@excalidraw/common";
 import { getContainerElement } from "./boundText";
 import { newElementWith } from "./mutateElement";
 import { refreshTextDimensions } from "./newElement";
-import { relayoutStickyNotes } from "./stickyNote";
+
 import { computeBoundTextPosition } from "./textElement";
-import {
-  isArrowElement,
-  isStickyNoteElement,
-  isTextElement,
-} from "./typeChecks";
+import { isArrowElement, isTextElement } from "./typeChecks";
 
 import type { FontFamily } from "@excalidraw/common";
 import type { RenderEnvironment } from "./renderEnvironment";
@@ -32,17 +28,12 @@ export const applySceneTextFont = (
   }
 
   const elementsMap = arrayToMap(elements);
-  const stickyLabelIds = new Set<string>();
   const updated = elements.map((element) => {
     if (!isTextElement(element) || !needsFont(element)) {
       return element;
     }
     const text = newElementWith(element, { fontFamily });
     const container = getContainerElement(text, elementsMap);
-    if (isStickyNoteElement(container)) {
-      stickyLabelIds.add(text.id);
-      return text;
-    }
     const layout = refreshTextDimensions(
       text,
       container,
@@ -81,5 +72,5 @@ export const applySceneTextFont = (
     }
     return layout ? newElementWith(text, layout) : text;
   });
-  return relayoutStickyNotes(updated, stickyLabelIds, { renderEnvironment });
+  return updated;
 };

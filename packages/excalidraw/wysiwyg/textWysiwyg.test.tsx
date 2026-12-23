@@ -559,7 +559,7 @@ describe("textWysiwyg", () => {
       });
 
       API.setElements([text]);
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
 
       mouse.doubleClickAt(text.x + 50, text.y + 50);
 
@@ -582,7 +582,7 @@ describe("textWysiwyg", () => {
 
       API.setElements([text]);
       API.setSelectedElements([text]);
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
 
       Keyboard.keyPress(KEYS.ENTER);
 
@@ -619,7 +619,7 @@ describe("textWysiwyg", () => {
         boundElements: [{ type: "text", id: text.id }],
       });
       API.setSelectedElements([container]);
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
 
       mouse.clickAt(text.x + 26, text.y + 10);
 
@@ -650,7 +650,7 @@ describe("textWysiwyg", () => {
         boundElements: [{ type: "text", id: text.id }],
       });
       API.setSelectedElements([container]);
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
 
       mouse.clickAt(container.x + 5, container.y + 10);
 
@@ -717,7 +717,7 @@ describe("textWysiwyg", () => {
       const wrappedText = text.text;
 
       // edit text
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.doubleClickAt(text.x + text.width / 2, text.y + text.height / 2);
       const editor = await getTextEditor();
       expect(editor).not.toBe(null);
@@ -750,7 +750,7 @@ describe("textWysiwyg", () => {
       // wrap
       UI.resize(text, "e", [-40, 0]);
       // enter text editing mode
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.doubleClickAt(text.x + text.width / 2, text.y + text.height / 2);
       let editor = await getTextEditor();
       Keyboard.exitTextEditor(editor);
@@ -760,13 +760,13 @@ describe("textWysiwyg", () => {
 
       // wrap again and add a new line
       UI.resize(text, "e", [-30, 0]);
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.doubleClickAt(text.x + text.width / 2, text.y + text.height / 2);
       editor = await getTextEditor();
       updateTextEditor(editor, `${originalText}\nA new line!`);
       Keyboard.exitTextEditor(editor);
       // remove the newly added line
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.doubleClickAt(text.x + text.width / 2, text.y + text.height / 2);
       editor = await getTextEditor();
       updateTextEditor(editor, originalText);
@@ -2115,7 +2115,7 @@ describe("textWysiwyg", () => {
         { id: text.id, type: "text" },
       ]);
       mouse.reset();
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.clickAt(10, 20);
       mouse.down();
       mouse.up();
@@ -3751,27 +3751,6 @@ describe("textWysiwyg", () => {
         shortWidth,
       ]);
     });
-
-    // Alt shortcuts go by the key's letter where the layout gives one, and
-    // by its (QWERTY) position otherwise — e.g. on macOS, where Alt changes
-    // the character
-    it.each([
-      { layout: "AZERTY", w: { key: "w", code: "KeyZ" } },
-      { layout: "AZERTY", z: { key: "z", code: "KeyW" } },
-      { layout: "macOS", w: { key: "∑", code: "KeyW" } },
-      { layout: "macOS", z: { key: "Ω", code: "KeyZ" } },
-    ])(
-      "tells Alt+W from Alt+Z (zen mode) on $layout ($w.key$z.key)",
-      ({ w, z }) => {
-        API.setElements([wrappedText()]);
-        API.setAppState({ selectedElementIds: { text: true } });
-
-        fireEvent.keyDown(document, { ...(w ?? z), altKey: true });
-
-        expect((h.elements[0] as ExcalidrawTextElement).autoResize).toBe(!!w);
-        expect(h.state.zenModeEnabled).toBe(!!z);
-      },
-    );
 
     it("hints at Alt+W for a selected wrapped text, and while editing a text", async () => {
       const hint = () =>

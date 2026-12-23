@@ -25,8 +25,6 @@ import {
   isDevEnv,
   toBrandedType,
   getLineHeight,
-  DEFAULT_STICKY_NOTE_SIZE,
-  isTransparent,
   DEFAULT_ZOOM,
 } from "@excalidraw/common";
 
@@ -48,7 +46,6 @@ import {
 import {
   newArrowElement,
   newElement,
-  newEmbeddableElement,
   newFrameElement,
   newFreeDrawElement,
   newIframeElement,
@@ -57,17 +54,10 @@ import {
   newMagicFrameElement,
   newTextElement,
   type ElementConstructorOpts,
-  newStickyNoteElement,
-  normalizeStickyNoteGeometry,
 } from "./newElement";
-import { normalizeStickyNoteStrokeColor } from "./stickyNote";
+
 import { measureText, normalizeText } from "./textMeasurements";
-import {
-  isArrowElement,
-  isBindableElement,
-  isElbowArrow,
-  isStickyNoteElement,
-} from "./typeChecks";
+import { isArrowElement, isBindableElement, isElbowArrow } from "./typeChecks";
 
 import { syncInvalidIndices } from "./fractionalIndex";
 
@@ -95,7 +85,7 @@ import type {
   ExcalidrawFreeDrawElement,
   ExcalidrawEllipseElement,
   ExcalidrawGenericElement,
-  ExcalidrawIframeLikeElement,
+  ExcalidrawIframeElement,
   ExcalidrawImageElement,
   ExcalidrawLinearElement,
   ExcalidrawMagicFrameElement,
@@ -109,7 +99,6 @@ import type {
   PointsPositionUpdates,
   TextAlign,
   VerticalAlign,
-  ExcalidrawStickyNoteElement,
 } from "./types";
 
 /**
@@ -155,7 +144,6 @@ export type ValidLinearElement = {
                       | "text"
                       | "frame"
                       | "magicframe"
-                      | "embeddable"
                       | "iframe"
                       | "ellipse"
                     >;
@@ -166,12 +154,7 @@ export type ValidLinearElement = {
                 id: ExcalidrawGenericElement["id"];
                 type?: Exclude<
                   ExcalidrawBindableElement["type"],
-                  | "image"
-                  | "text"
-                  | "frame"
-                  | "magicframe"
-                  | "embeddable"
-                  | "iframe"
+                  "image" | "text" | "frame" | "magicframe" | "iframe"
                 >;
               }
           )
@@ -202,7 +185,6 @@ export type ValidLinearElement = {
                       | "text"
                       | "frame"
                       | "magicframe"
-                      | "embeddable"
                       | "iframe"
                       | "ellipse"
                     >;
@@ -213,12 +195,7 @@ export type ValidLinearElement = {
                 id: ExcalidrawGenericElement["id"];
                 type?: Exclude<
                   ExcalidrawBindableElement["type"],
-                  | "image"
-                  | "text"
-                  | "frame"
-                  | "magicframe"
-                  | "embeddable"
-                  | "iframe"
+                  "image" | "text" | "frame" | "magicframe" | "iframe"
                 >;
               }
           )
@@ -259,22 +236,10 @@ export type ValidContainer =
     ) &
       ElementConstructorOpts;
 
-/**
- * A sticky note: an always-filled note whose label auto-fits. `label.fontSize`
- * is the font ceiling the fit shrinks from; the note grows past its height
- * (kept as `baseHeight`) only once the label hits the minimum font size.
- */
-export type ValidStickyNote = {
-  type: "stickynote";
-  id?: ExcalidrawStickyNoteElement["id"];
-  label?: Extract<ValidContainer, { label?: unknown }>["label"];
-} & ElementConstructorOpts &
-  Partial<Pick<ExcalidrawStickyNoteElement, "baseHeight">>;
-
 export type ExcalidrawElementSkeleton =
   | Extract<
       Exclude<ExcalidrawElement, ExcalidrawSelectionElement>,
-      ExcalidrawIframeLikeElement | ExcalidrawFreeDrawElement
+      ExcalidrawIframeElement | ExcalidrawFreeDrawElement
     >
   | ({
       type: Extract<ExcalidrawLinearElement["type"], "line">;
@@ -282,7 +247,6 @@ export type ExcalidrawElementSkeleton =
       y: number;
     } & Partial<ExcalidrawLinearElement>)
   | ValidContainer
-  | ValidStickyNote
   | ValidLinearElement
   | ({
       type: "text";
@@ -322,16 +286,6 @@ const bindTextToContainer = (
   scene: Scene,
   renderEnvironment?: RenderEnvironment,
 ) => {
-  // a note and its label share one ink: a label that sets its own color
-  // gives it to the note (the footer paints with it); transparent falls
-  // back to the note's
-  const stickyInk = isStickyNoteElement(container)
-    ? normalizeStickyNoteStrokeColor(
-        textProps.strokeColor && !isTransparent(textProps.strokeColor)
-          ? textProps.strokeColor
-          : container.strokeColor,
-      )
-    : null;
   const textElement: ExcalidrawTextElement = newTextElement({
     x: 0,
     y: 0,
@@ -339,7 +293,7 @@ const bindTextToContainer = (
     verticalAlign: VERTICAL_ALIGN.MIDDLE,
     ...textProps,
     containerId: container.id,
-    strokeColor: stickyInk ?? (textProps.strokeColor || container.strokeColor),
+    strokeColor: textProps.strokeColor || container.strokeColor,
     // normalized as `restore` does
     labelPosition: isArrowElement(container)
       ? isFiniteNumber(textProps.labelPosition)
@@ -356,9 +310,6 @@ const bindTextToContainer = (
       type: "text",
       id: textElement.id,
     }),
-    ...(stickyInk && stickyInk !== container.strokeColor
-      ? { strokeColor: stickyInk }
-      : null),
   });
 
   // the caller measures an arrow's label once, along its arrow as placed
@@ -834,26 +785,6 @@ export const convertToExcalidrawElements = (
         excalidrawElement = newIframeElement({ ...element });
         break;
       }
-      case "stickynote": {
-        const width = element.width || DEFAULT_STICKY_NOTE_SIZE;
-        const height = element.height || DEFAULT_STICKY_NOTE_SIZE;
-        // finalized geometry (min size, baseHeight ≤ height) — only a
-        // pointer-down draft is exempt from it
-        excalidrawElement = normalizeStickyNoteGeometry(
-          newStickyNoteElement({
-            ...element,
-            type: "stickynote",
-            width,
-            height,
-            baseHeight: element.baseHeight ?? height,
-          }),
-        );
-        break;
-      }
-      case "embeddable": {
-        excalidrawElement = newEmbeddableElement({ ...element });
-        break;
-      }
 
       default: {
         excalidrawElement = element;
@@ -896,11 +827,8 @@ export const convertToExcalidrawElements = (
       case "rectangle":
       case "ellipse":
       case "diamond":
-      case "stickynote":
       case "arrow": {
         if (element.label?.text) {
-          // for a sticky note this runs the sticky fit (via
-          // `redrawTextBoundingBox`): the label's font size becomes its ceiling
           let [container, text] = bindTextToContainer(
             excalidrawElement,
             element?.label,

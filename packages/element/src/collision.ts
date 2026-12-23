@@ -45,7 +45,7 @@ import {
   isEllipseArcElement,
   isFrameLikeElement,
   isFreeDrawElement,
-  isIframeLikeElement,
+  isIframeElement,
   isImageElement,
   isLinearElement,
   isTextElement,
@@ -94,8 +94,9 @@ export const shouldTestInside = (element: ExcalidrawElement) => {
 
   const isDraggableFromInside =
     (hasBackground(element.type) && !isTransparent(element.backgroundColor)) ||
+    (element.type === "rectangle" && !!element.table) ||
     hasBoundTextElement(element) ||
-    isIframeLikeElement(element) ||
+    isIframeElement(element) ||
     isTextElement(element);
 
   if (element.type === "line") {
@@ -120,8 +121,7 @@ export type HitTestArgs = {
 
 let cachedPoint: GlobalPoint | null = null;
 let cachedElement: WeakRef<ExcalidrawElement> | null = null;
-// Save the version at the time of the hit. Bucket fill and resizing can
-// mutate the same element instance between tests.
+// Save the version because resizing can mutate the same instance between hits.
 let cachedVersion: number;
 let cachedVersionNonce: number;
 let cachedArc: ExcalidrawEllipseElement["arc"] | undefined;
@@ -647,11 +647,9 @@ export const intersectElementWithLineSegment = (
   // Do the actual intersection test against the element's shape
   switch (element.type) {
     case "rectangle":
-    case "stickynote":
     case "image":
     case "text":
     case "iframe":
-    case "embeddable":
     case "frame":
     case "selection":
     case "magicframe":

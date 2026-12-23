@@ -47,27 +47,24 @@ import { getLineHeightInPx } from "@excalidraw/element";
 import { getLineWidth } from "@excalidraw/element";
 import { normalizeText } from "@excalidraw/element";
 import { wrapText } from "@excalidraw/element";
-import { isEssentialEditorKey } from "../keyboardPolicy";
+
 import { getWrappedTextLines } from "@excalidraw/element";
 import {
   getMathSpans,
   isMathTextReady,
   loadMathText,
   applyTextStyle,
+  getCommonTextStyleValue,
+  hasTextHeadings,
+  hasFixedTextInk,
   mapTextStyles,
+  type TextStyle,
   type TextStyleRange,
 } from "@excalidraw/element";
-import {
-  DEFAULT_COLOR_LIBRARY,
-  getDefaultShapeTextColor,
-  getElementWithLibraryColors,
-  resolveLibraryColor,
-} from "../colorLibrary";
-import { createTextFormatMenu } from "./textFormatMenu";
+
 import {
   isArrowElement,
   isBoundToContainer,
-  isStickyNoteElement,
   isTextElement,
 } from "@excalidraw/element";
 
@@ -78,6 +75,19 @@ import type {
   NonDeleted,
   ExcalidrawTextContainer,
 } from "@excalidraw/element/types";
+
+import { rememberTextFormat } from "../textFormatLibrary";
+
+import { getInlineMathShortcut } from "./inlineMathShortcut";
+import { t } from "../i18n";
+import {
+  DEFAULT_COLOR_LIBRARY,
+  LIBRARY_BLACK,
+  getDefaultShapeTextColor,
+  getElementWithLibraryColors,
+  resolveLibraryColor,
+} from "../colorLibrary";
+import { isEssentialEditorKey } from "../keyboardPolicy";
 
 import { actionSaveFileToDisk, actionSaveToActiveFile } from "../actions";
 
@@ -100,6 +110,9 @@ import {
   actionZoomOut,
 } from "../actions/actionCanvas";
 
+import { createTextFormatMenu } from "./textFormatMenu";
+
+import type { PendingMathWrap } from "./mathTextEditor";
 import type { ParsedDataTranferList } from "../clipboard";
 
 import type App from "../components/App";
@@ -365,6 +378,7 @@ export const textWysiwyg = ({
   const emptyTextStyles: readonly TextStyleRange[] = [];
   let textStyles = element.textStyles ?? emptyTextStyles;
   let stylesBeforeActivation: readonly TextStyleRange[] | undefined;
+  let pendingMathWrap: PendingMathWrap | undefined;
   let styleSource = element.originalText;
   // the editor's box: the part of the canvas a caret is revealed into (see
   // onEditorBoxScroll)
@@ -457,9 +471,56 @@ export const textWysiwyg = ({
           updatedTextElement as ExcalidrawTextElementWithContainer,
         );
 
-        if (isStickyNoteElement(container)) {
-          // the sticky fit (App.updateElement) owns the note's height; the
-          // editor only mirrors the fitted label's position
+        const propertiesUpdated = textPropertiesUpdated(updatedTextElement);
+
+        let originalContainerData;
+        if (propertiesUpdated) {
+          originalContainerData = updateOriginalContainerCache(
+            container.id,
+            container.height,
+          );
+        } else {
+          originalContainerData = originalContainerCache[container.id];
+          if (!originalContainerData) {
+            originalContainerData = updateOriginalContainerCache(
+              container.id,
+              container.height,
+            );
+          }
+        }
+
+        // autogrow container height if text exceeds
+        if (containerGrowsWithBoundText(container) && height > maxHeight) {
+          const targetContainerHeight = computeContainerDimensionForBoundText(
+            height,
+            container.type,
+          );
+
+          app.scene.mutateElement(container, {
+            height: targetContainerHeight,
+          });
+          updateBoundElements(container, app.scene, {
+            renderEnvironment: app.renderEnvironment,
+          });
+          return;
+        } else if (
+          // autoshrink container height until original container height
+          // is reached when text is removed
+          containerGrowsWithBoundText(container) &&
+          container.height > originalContainerData.height &&
+          height < maxHeight
+        ) {
+          const targetContainerHeight = computeContainerDimensionForBoundText(
+            height,
+            container.type,
+          );
+          app.scene.mutateElement(container, {
+            height: targetContainerHeight,
+          });
+          updateBoundElements(container, app.scene, {
+            renderEnvironment: app.renderEnvironment,
+          });
+        } else {
           const { x, y } = computeBoundTextPosition(
             container,
             updatedTextElement as ExcalidrawTextElementWithContainer,
@@ -467,65 +528,6 @@ export const textWysiwyg = ({
           );
           coordX = x;
           coordY = y;
-        } else {
-          const propertiesUpdated = textPropertiesUpdated(updatedTextElement);
-
-          let originalContainerData;
-          if (propertiesUpdated) {
-            originalContainerData = updateOriginalContainerCache(
-              container.id,
-              container.height,
-            );
-          } else {
-            originalContainerData = originalContainerCache[container.id];
-            if (!originalContainerData) {
-              originalContainerData = updateOriginalContainerCache(
-                container.id,
-                container.height,
-              );
-            }
-          }
-
-          // autogrow container height if text exceeds
-          if (containerGrowsWithBoundText(container) && height > maxHeight) {
-            const targetContainerHeight = computeContainerDimensionForBoundText(
-              height,
-              container.type,
-            );
-
-            app.scene.mutateElement(container, {
-              height: targetContainerHeight,
-            });
-            updateBoundElements(container, app.scene, {
-              renderEnvironment: app.renderEnvironment,
-            });
-            return;
-          } else if (
-            // autoshrink container height until original container height
-            // is reached when text is removed
-            containerGrowsWithBoundText(container) &&
-            container.height > originalContainerData.height &&
-            height < maxHeight
-          ) {
-            const targetContainerHeight = computeContainerDimensionForBoundText(
-              height,
-              container.type,
-            );
-            app.scene.mutateElement(container, {
-              height: targetContainerHeight,
-            });
-            updateBoundElements(container, app.scene, {
-              renderEnvironment: app.renderEnvironment,
-            });
-          } else {
-            const { x, y } = computeBoundTextPosition(
-              container,
-              updatedTextElement as ExcalidrawTextElementWithContainer,
-              elementsMap,
-            );
-            coordX = x;
-            coordY = y;
-          }
         }
       }
       const angle = getTextElementAngle(updatedTextElement, container);
@@ -690,6 +692,26 @@ export const textWysiwyg = ({
         element.customData?.preserveColors !== true,
     );
 
+  const getCurrentText = () =>
+    app.scene.getElement<ExcalidrawTextElement>(element.id) ?? element;
+  const getStyles = () => mathEditor?.getStyles() ?? textStyles;
+  const applySelectionStyle = (from: number, to: number, patch: TextStyle) => {
+    const styles = applyTextStyle(
+      getStyles(),
+      from,
+      Math.min(to, editable.value.length),
+      patch,
+    );
+    if (mathEditor) {
+      mathEditor.setStyles(styles);
+    } else {
+      stylesBeforeActivation ??= textStyles;
+      textStyles = styles;
+      styleSource = editable.value;
+      editable.dispatchEvent(new ownerWindow.Event("input"));
+    }
+  };
+
   const formatMenu =
     app.props.UIOptions.shapeTextOnly && excalidrawContainer
       ? createTextFormatMenu({
@@ -697,30 +719,17 @@ export const textWysiwyg = ({
           getContext: () => ({
             from: editable.selectionStart,
             to: editable.selectionEnd,
-            fontSize:
-              app.scene.getElement<ExcalidrawTextElement>(element.id)
-                ?.fontSize ?? element.fontSize,
-            color: getElementWithLibraryColors(element, app.state.colorLibrary)
-              .strokeColor,
+            fontSize: getCurrentText().fontSize,
+            color: getElementWithLibraryColors(
+              getCurrentText(),
+              app.state.colorLibrary,
+            ).strokeColor,
             palette:
               app.state.colorLibrary?.colors ?? DEFAULT_COLOR_LIBRARY.colors,
           }),
-          getStyles: () => mathEditor?.getStyles() ?? textStyles,
+          getStyles,
           apply: (from, to, patch) => {
-            const styles = applyTextStyle(
-              mathEditor?.getStyles() ?? textStyles,
-              from,
-              Math.min(to, editable.value.length),
-              patch,
-            );
-            if (mathEditor) {
-              mathEditor.setStyles(styles);
-            } else {
-              stylesBeforeActivation ??= textStyles;
-              textStyles = styles;
-              styleSource = editable.value;
-              editable.dispatchEvent(new ownerWindow.Event("input"));
-            }
+            applySelectionStyle(from, to, patch);
             if (element.shapeTextBox && (patch.color || patch.fontSize)) {
               app.setState((state) => ({
                 currentItemShapeTextColor: patch.color
@@ -731,6 +740,39 @@ export const textWysiwyg = ({
               }));
             }
           },
+          copyFormat: (from) => {
+            const text = getCurrentText();
+            const style = getStyles().find(
+              ({ from: start, to: end }) => start <= from && from < end,
+            );
+            const preset = {
+              fontSize: style?.fontSize ?? text.fontSize,
+              bold: style?.bold ?? false,
+              italic: style?.italic ?? false,
+              color:
+                style?.color ??
+                (app.state.colorLibrary && hasFixedTextInk(text)
+                  ? LIBRARY_BLACK
+                  : text.strokeColor),
+            };
+            app.setState(({ textFormatLibrary }) => ({
+              textFormatLibrary: rememberTextFormat(textFormatLibrary, preset),
+              toast: { message: t("labels.textFormatCopied") },
+            }));
+          },
+          pasteFormat: (from, to) => {
+            const [preset] = app.state.textFormatLibrary;
+            if (preset) {
+              applySelectionStyle(from, to, {
+                ...preset,
+                color: resolveLibraryColor(
+                  app.state.colorLibrary,
+                  preset.color,
+                ),
+              });
+            }
+          },
+          hasFormat: () => app.state.textFormatLibrary.length > 0,
           selectAll: () => {
             editable.select();
             mathEditor?.setSelection(0, editable.value.length);
@@ -749,12 +791,99 @@ export const textWysiwyg = ({
     editable.oncontextmenu = openFormatMenu;
   }
 
+  const handleSelectionShortcut = (event: KeyboardEvent) => {
+    const { selectionStart: from, selectionEnd: to } = editable;
+    if (from === to || event.isComposing || event.keyCode === 229) {
+      return false;
+    }
+
+    const key = event.key.toLowerCase();
+    const format =
+      event[KEYS.CTRL_OR_CMD] && !event.altKey && !event.shiftKey
+        ? key === KEYS.B
+          ? "bold"
+          : key === KEYS.I
+          ? "italic"
+          : null
+        : null;
+    const wrap =
+      event.key === "$" &&
+      ((!event.ctrlKey && !event.metaKey && !event.altKey) ||
+        event.getModifierState("AltGraph"));
+    if (!format && !wrap) {
+      return false;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) {
+      return true;
+    }
+    if (format) {
+      const enabled = getCommonTextStyleValue(
+        getStyles(),
+        from,
+        to,
+        format,
+        false,
+      );
+      applySelectionStyle(from, to, { [format]: enabled !== true });
+    } else if (mathEditor) {
+      mathEditor.wrapSelectionInMath();
+    } else {
+      const { value, selectionDirection } = editable;
+      const selected = `$${value.slice(from, to)}$`;
+      pendingMathWrap = {
+        source: value,
+        selection:
+          selectionDirection === "backward"
+            ? { anchor: to, head: from }
+            : { anchor: from, head: to },
+        styles: stylesBeforeActivation ?? textStyles,
+      };
+      const mapWrappedStyles = (styles: readonly TextStyleRange[]) =>
+        mapTextStyles(
+          styles,
+          (pos, assoc) =>
+            pos +
+            Number(pos > from || (pos === from && assoc > 0)) +
+            Number(pos > to || (pos === to && assoc > 0)),
+        );
+      textStyles = mapWrappedStyles(textStyles);
+      if (stylesBeforeActivation) {
+        stylesBeforeActivation = mapWrappedStyles(stylesBeforeActivation);
+      }
+      styleSource = value.slice(0, from) + selected + value.slice(to);
+      formatMenu?.close();
+      // Preserve native undo while the textarea is still active.
+      const inserted = ownerDocument.execCommand?.(
+        "insertText",
+        false,
+        selected,
+      );
+      if (!inserted) {
+        editable.setRangeText(selected, from, to);
+      }
+      editable.setSelectionRange(from + 1, to + 1, selectionDirection);
+      if (!inserted) {
+        editable.dispatchEvent(
+          new ownerWindow.Event("input", { bubbles: true }),
+        );
+      }
+    }
+    return true;
+  };
+
   const activateMathEditor = async () => {
     const hasMath = getMathSpans(editable.value).length > 0;
+    const hasHeading = hasTextHeadings(editable.value);
     const engineWasReady = isMathTextReady();
     if (
       mathEditorLoading ||
-      (!hasMath && !textStyles.length && !stylesBeforeActivation?.length) ||
+      (!hasMath &&
+        !hasHeading &&
+        !textStyles.length &&
+        !stylesBeforeActivation?.length) ||
       (mathEditor && (!hasMath || engineWasReady))
     ) {
       return;
@@ -770,6 +899,7 @@ export const textWysiwyg = ({
         !editable.isConnected ||
         (!textStyles.length &&
           !stylesBeforeActivation?.length &&
+          !hasTextHeadings(editable.value) &&
           !getMathSpans(editable.value).length)
       ) {
         return;
@@ -788,6 +918,7 @@ export const textWysiwyg = ({
       editable.onblur = null;
       mathEditor = mountMathTextEditor(editable, {
         textStyles: stylesBeforeActivation ?? textStyles,
+        pendingMathWrap,
         colorForDisplay,
         onContextMenu: openFormatMenu,
         onInput: (styles, source) => {
@@ -808,6 +939,9 @@ export const textWysiwyg = ({
           }
         },
         onKeyDown: (event) => {
+          if (handleSelectionShortcut(event)) {
+            return;
+          }
           if (
             !event.isComposing &&
             (event.key === KEYS.ESCAPE ||
@@ -819,6 +953,7 @@ export const textWysiwyg = ({
           event.stopPropagation();
         },
       });
+      pendingMathWrap = undefined;
       if (stylesBeforeActivation) {
         stylesBeforeActivation = undefined;
         mathEditor.setStyles(textStyles);
@@ -1110,14 +1245,8 @@ export const textWysiwyg = ({
           app.scene.getNonDeletedElementsMap(),
         );
         const font = getFontString({
-          fontSize:
-            isStickyNoteElement(container) && boundTextElement
-              ? boundTextElement.fontSize
-              : app.state.currentItemFontSize,
-          fontFamily:
-            isStickyNoteElement(container) && boundTextElement
-              ? boundTextElement.fontFamily
-              : app.state.currentItemFontFamily,
+          fontSize: app.state.currentItemFontSize,
+          fontFamily: app.state.currentItemFontFamily,
         });
         const maxWidth = getBoundTextMaxWidth(container, boundTextElement);
         const { selectionStart, selectionEnd, value } = editable;
@@ -1149,6 +1278,7 @@ export const textWysiwyg = ({
         editable.selectionEnd = selectionStart;
       }
       if (styleSource !== normalized) {
+        pendingMathWrap = undefined;
         formatMenu?.close();
       }
       if (
@@ -1200,7 +1330,46 @@ export const textWysiwyg = ({
     };
   }
 
+  editable.onbeforeinput = (event) => {
+    if (
+      mathEditor ||
+      event.isComposing ||
+      !event.cancelable ||
+      event.inputType !== "insertText" ||
+      event.data !== "k"
+    ) {
+      return;
+    }
+
+    const { selectionStart, selectionEnd, value } = editable;
+    const shortcut = getInlineMathShortcut(
+      value.charAt(selectionStart - 1),
+      event.data,
+      selectionStart,
+      selectionEnd,
+    );
+    if (!shortcut) {
+      return;
+    }
+
+    event.preventDefault();
+    const { from, to, insert, caret } = shortcut;
+    editable.setSelectionRange(from, to);
+    // Chromium's insertText command keeps the replacement in the textarea's undo history.
+    const inserted = ownerDocument.execCommand?.("insertText", false, insert);
+    if (!inserted) {
+      editable.setRangeText(insert, from, to, "end");
+    }
+    editable.setSelectionRange(caret, caret);
+    if (!inserted) {
+      editable.dispatchEvent(new ownerWindow.Event("input", { bubbles: true }));
+    }
+  };
+
   editable.onkeydown = (event) => {
+    if (handleSelectionShortcut(event)) {
+      return;
+    }
     if (event.key === KEYS.ESCAPE && formatMenu?.close()) {
       event.preventDefault();
       event.stopPropagation();
@@ -1526,6 +1695,7 @@ export const textWysiwyg = ({
     // remove events to ensure they don't late-fire
     editable.onblur = null;
     editable.oninput = null;
+    editable.onbeforeinput = null;
     editable.onkeydown = null;
     editable.oncontextmenu = null;
     formatMenu?.close();
@@ -1779,6 +1949,7 @@ export const textWysiwyg = ({
       textStyles = latestElement.textStyles ?? emptyTextStyles;
       styleSource = nextValue;
       if (nextValue !== editable.value) {
+        pendingMathWrap = undefined;
         formatMenu?.close();
         const { selectionStart, selectionEnd } = editable;
         editable.value = nextValue;

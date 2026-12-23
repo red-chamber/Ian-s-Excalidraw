@@ -102,7 +102,7 @@ export const actionDeselect = register({
             appState,
             app,
           ),
-          activeEmbeddable: null,
+          activeIframe: null,
           activeTool,
           selectedLinearElement: null,
           selectionElement: null,
@@ -117,7 +117,7 @@ export const actionDeselect = register({
     return {
       appState: {
         ...appState,
-        activeEmbeddable: null,
+        activeIframe: null,
         activeTool,
         editingGroupId: null,
         selectedElementIds: makeNextSelectedElementIds({}, appState),
@@ -144,7 +144,7 @@ export const actionDeselect = register({
       !appState.newElement &&
       appState.multiElement === null &&
       !appState.selectedLinearElement?.isEditing &&
-      (appState.activeEmbeddable !== null ||
+      (appState.activeIframe !== null ||
         appState.activeTool.type !== app.state.preferredSelectionTool.type ||
         !!appState.editingGroupId ||
         !!appState.selectedLinearElement ||

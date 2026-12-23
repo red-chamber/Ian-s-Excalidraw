@@ -10,6 +10,11 @@ fn main() {
             canvas_directory::list_directory_canvases,
             canvas_directory::read_directory_canvas,
             canvas_directory::write_directory_canvas,
+            canvas_directory::read_directory_drafts,
+            canvas_directory::write_directory_draft,
+            canvas_directory::remove_directory_draft,
+            canvas_directory::copy_directory_recovery,
+            canvas_directory::read_directory_previous,
         ])
         .run(tauri::generate_context!())
         .expect("Could not start Excalidraw Desktop");

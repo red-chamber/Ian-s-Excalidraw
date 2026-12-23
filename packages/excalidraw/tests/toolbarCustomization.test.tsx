@@ -7,7 +7,7 @@ import {
 import { restoreAppState } from "../data/restore";
 import { CUSTOMIZABLE_TOOLBAR_TOOLS } from "../toolbarPreferences";
 
-import { Pointer } from "./helpers/ui";
+import { Keyboard, Pointer } from "./helpers/ui";
 import { fireEvent, render, screen, within } from "./test-utils";
 
 const toggleMoreTools = () => fireEvent.click(screen.getByTitle("More tools"));
@@ -17,6 +17,57 @@ const customize = () => {
   fireEvent.click(screen.getByText("Customize toolbar"));
   return within(screen.getByRole("dialog", { name: "Customize toolbar" }));
 };
+
+it("omits removed tools and keeps pointer selection and keyboard history", async () => {
+  await render(
+    <Excalidraw
+      handleKeyboardGlobally
+      UIOptions={{ essentialShortcutsOnly: true, shapeTextOnly: true }}
+    />,
+  );
+  const removed = [
+    "hand",
+    "selection",
+    "bucketfill",
+    "stickynote",
+    "embeddable",
+    "autoshape",
+    "laser",
+  ];
+  const expectRemoved = () => {
+    for (const tool of removed) {
+      expect(screen.queryByTestId(`toolbar-${tool}`)).toBeNull();
+    }
+  };
+  expectRemoved();
+  toggleMoreTools();
+  expectRemoved();
+  toggleMoreTools();
+  expect(screen.queryByTestId("button-undo")).toBeNull();
+  expect(screen.queryByTestId("button-redo")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("toolbar-rectangle"));
+  const mouse = new Pointer("mouse");
+  mouse.downAt(50, 60);
+  mouse.move(120, 90);
+  mouse.up();
+  const { app } = window.h;
+  const [rectangle] = app.scene.getNonDeletedElements().filter(
+    (element) => element.type === "rectangle",
+  );
+  expect(rectangle).toBeDefined();
+  expect(app.state.activeTool.type).toBe("selection");
+  mouse.clickAt(250, 200);
+  mouse.clickAt(50, 90);
+  expect(app.state.selectedElementIds[rectangle.id]).toBe(true);
+
+  Keyboard.keyPress("Delete");
+  expect(app.scene.getNonDeletedElement(rectangle.id)).toBeNull();
+  Keyboard.undo();
+  expect(app.scene.getNonDeletedElement(rectangle.id)).not.toBeNull();
+  Keyboard.withModifierKeys({ ctrl: true }, () => Keyboard.keyPress("y"));
+  expect(app.scene.getNonDeletedElement(rectangle.id)).toBeNull();
+});
 
 it("moves a drawing tool to More tools, keeps it usable, and moves it back", async () => {
   await render(<Excalidraw />);
@@ -71,10 +122,6 @@ it("places tools that originally lived in More tools on the main toolbar", async
   const tools = [
     ["image", "Insert image"],
     ["frame", "Frame tool"],
-    ["embeddable", "Web Embed"],
-    ["laser", "Laser pointer"],
-    ["bucketfill", "Bucket fill"],
-    ["autoshape", "Draw to shape"],
     ["mermaid", "Mermaid to Excalidraw"],
   ];
   for (const [, name] of tools) {
@@ -115,12 +162,12 @@ it("moves only the chosen tool out of a mobile group", async () => {
 
 it("restores the saved toolbar preference without including it in drawing exports", () => {
   const browserState = clearAppStateForLocalStorage({
-    toolbarHiddenTools: ["hand", "text"],
+    toolbarHiddenTools: ["image", "text"],
     toolbarPinnedTools: ["frame", "mermaid"],
   });
   expect(restoreAppState(null, browserState).toolbarHiddenTools).toEqual([
-    "hand",
     "text",
+    "image",
   ]);
   expect(cleanAppStateForExport(browserState)).not.toHaveProperty(
     "toolbarHiddenTools",
@@ -138,5 +185,5 @@ it("restores the saved toolbar preference without including it in drawing export
       JSON.parse('{"toolbarHiddenTools":["hand","unknown","hand",42]}'),
       null,
     ).toolbarHiddenTools,
-  ).toEqual(["hand"]);
+  ).toEqual([]);
 });

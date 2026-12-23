@@ -47,7 +47,7 @@ import {
   UnlockedIcon,
   searchIcon,
   boltIcon,
-  bucketFillIcon,
+  paintIcon,
   ExportImageIcon,
   mermaidLogoIcon,
   brainIconThin,
@@ -421,7 +421,6 @@ function CommandPaletteInner({
         // with nothing selected, "Zoom to selection" fits the whole scene and,
         // unlike "Zoom to fit all elements", also zooms in past 100%
         actionManager.actions.zoomToFitSelection,
-        actionManager.actions.zenMode,
         actionManager.actions.viewMode,
         actionManager.actions.gridMode,
         actionManager.actions.minimap,
@@ -544,7 +543,7 @@ function CommandPaletteInner({
           label: t("labels.changeStroke"),
           keywords: ["color", "outline"],
           category: DEFAULT_CATEGORIES.elements,
-          icon: bucketFillIcon,
+          icon: paintIcon,
           viewMode: false,
           predicate: (elements, appState) => {
             const selectedElements = getSelectedElements(elements, appState);
@@ -562,7 +561,7 @@ function CommandPaletteInner({
         {
           label: t("labels.changeBackground"),
           keywords: ["color", "fill"],
-          icon: bucketFillIcon,
+          icon: paintIcon,
           category: DEFAULT_CATEGORIES.elements,
           viewMode: false,
           predicate: (elements, appState) => {
@@ -585,7 +584,7 @@ function CommandPaletteInner({
         {
           label: t("labels.canvasBackground"),
           keywords: ["color"],
-          icon: bucketFillIcon,
+          icon: paintIcon,
           category: DEFAULT_CATEGORIES.editor,
           viewMode: false,
           perform: () => {

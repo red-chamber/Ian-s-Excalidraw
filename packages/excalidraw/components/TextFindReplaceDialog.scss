@@ -9,8 +9,24 @@
     gap: 0.75rem;
   }
 
+  &__rules {
+    font-size: 0.875rem;
+
+    summary {
+      cursor: pointer;
+    }
+  }
+
+  &__rule-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 0.5rem;
+    margin-block-start: 0.5rem;
+  }
+
   input[type="text"],
-  textarea {
+  textarea,
+  select {
     box-sizing: border-box;
     min-width: 0;
     width: 100%;
@@ -33,6 +49,18 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
+  }
+
+  &__buttons > .excalidraw-button {
+    --button-width: auto;
+    --button-height: auto;
+
+    min-block-size: 2rem;
+    max-inline-size: 100%;
+    padding: 0.375rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
 
   &__options label {

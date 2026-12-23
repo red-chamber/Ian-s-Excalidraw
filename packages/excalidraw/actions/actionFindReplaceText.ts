@@ -1,8 +1,6 @@
 import {
   getContainerElement,
-  getStickyNoteLayout,
   isNonDeletedElement,
-  isStickyNoteElement,
   isTextElement,
   newElementWith,
   refreshTextDimensions,
@@ -124,29 +122,19 @@ export const replaceTextMatches = (
         : element.textStyles,
     };
     const container = getContainerElement(element, elementsMap);
-    const sticky = isStickyNoteElement(container)
-      ? getStickyNoteLayout(container, updatedText, {
-          originalText,
-          renderEnvironment,
-        })
-      : null;
-    if (sticky && container) {
-      updates.set(container.id, newElementWith(container, sticky.container));
-    }
     updates.set(
       element.id,
       newElementWith(element, {
         originalText,
         textStyles: updatedText.textStyles,
-        ...(sticky?.text ??
-          refreshTextDimensions(
-            { ...updatedText, text: originalText },
-            container,
-            elementsMap,
-            originalText,
-            undefined,
-            renderEnvironment,
-          )),
+        ...refreshTextDimensions(
+          { ...updatedText, text: originalText },
+          container,
+          elementsMap,
+          originalText,
+          undefined,
+          renderEnvironment,
+        ),
       }),
     );
     count += changes.length;

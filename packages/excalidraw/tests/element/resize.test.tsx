@@ -76,7 +76,7 @@ beforeEach(async () => {
   // removing this style for testing
   UI.clickTool("arrow");
   UI.clickByTitle("Architect");
-  UI.clickTool("selection");
+  UI.useSelectionPointer();
 });
 
 describe("generic element", () => {

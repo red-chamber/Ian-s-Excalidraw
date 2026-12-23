@@ -12,7 +12,6 @@ import {
   THEME,
   DEFAULT_GRID_STEP,
   isTestEnv,
-  DEFAULT_STICKY_NOTE_BG,
 } from "@excalidraw/common";
 
 import type {
@@ -94,13 +93,13 @@ export const getDefaultAppState = (
     currentItemFontFamily: DEFAULT_FONT_FAMILY,
     currentItemFontSize: DEFAULT_FONT_SIZE,
     currentItemShapeTextColor: "#000000",
+    currentItemCardStrokeColor: "#000000",
+    elementSelectionSidebarWidth: 360,
     currentItemOpacity: DEFAULT_ELEMENT_PROPS.opacity,
     currentItemRoughness: DEFAULT_ELEMENT_PROPS.roughness,
     currentItemStrokeVariability: "constant",
     currentItemStartArrowhead: null,
     currentItemStrokeColor: DEFAULT_ELEMENT_PROPS.strokeColor,
-    currentItemStickynoteStrokeColor: DEFAULT_ELEMENT_PROPS.strokeColor,
-    currentItemStickynoteBackgroundColor: DEFAULT_STICKY_NOTE_BG,
     currentItemRoundness: isTestEnv() ? "sharp" : "round",
     currentItemArrowType: ARROW_TYPE.round,
     currentItemStrokeStyle: DEFAULT_ELEMENT_PROPS.strokeStyle,
@@ -108,7 +107,7 @@ export const getDefaultAppState = (
     currentItemTextAlign: DEFAULT_TEXT_ALIGN,
     currentHoveredFontFamily: null,
     cursorButton: "up",
-    activeEmbeddable: null,
+    activeIframe: null,
     newElement: null,
     editingTextElement: null,
     editingGroupId: null,
@@ -181,7 +180,6 @@ export const getDefaultAppState = (
     toast: null,
     viewBackgroundColor: COLOR_PALETTE.white,
     fixedViewBackgroundColor: undefined,
-    zenModeEnabled: false,
     zoom: {
       value: 1 as NormalizedZoomValue,
     },
@@ -202,12 +200,11 @@ export const getDefaultAppState = (
     bindMode: "orbit",
     boxSelectionMode: "contain",
     colorLibrary: null,
+    textFormatLibrary: [],
+    textReplacementRules: [],
     colorTopPicks: {
       elementStroke: null,
       elementBackground: null,
-      bucketFill: null,
-      stickyNoteStroke: null,
-      stickyNoteBackground: null,
     },
     fontTopPicks: null,
   };
@@ -238,6 +235,8 @@ const APP_STATE_STORAGE_CONF = (<
   currentItemFontFamily: { browser: true, export: false, server: false },
   currentItemFontSize: { browser: true, export: false, server: false },
   currentItemShapeTextColor: { browser: true, export: false, server: false },
+  currentItemCardStrokeColor: { browser: true, export: false, server: false },
+  elementSelectionSidebarWidth: { browser: true, export: false, server: false },
   currentItemRoundness: {
     browser: true,
     export: false,
@@ -257,22 +256,12 @@ const APP_STATE_STORAGE_CONF = (<
   },
   currentItemStartArrowhead: { browser: true, export: false, server: false },
   currentItemStrokeColor: { browser: true, export: false, server: false },
-  currentItemStickynoteStrokeColor: {
-    browser: true,
-    export: false,
-    server: false,
-  },
-  currentItemStickynoteBackgroundColor: {
-    browser: true,
-    export: false,
-    server: false,
-  },
   currentItemStrokeStyle: { browser: true, export: false, server: false },
   currentItemStrokeWidthKey: { browser: true, export: false, server: false },
   currentItemTextAlign: { browser: true, export: false, server: false },
   currentHoveredFontFamily: { browser: false, export: false, server: false },
   cursorButton: { browser: true, export: false, server: false },
-  activeEmbeddable: { browser: false, export: false, server: false },
+  activeIframe: { browser: false, export: false, server: false },
   newElement: { browser: false, export: false, server: false },
   editingTextElement: { browser: false, export: false, server: false },
   editingGroupId: { browser: true, export: false, server: false },
@@ -346,7 +335,6 @@ const APP_STATE_STORAGE_CONF = (<
   viewBackgroundColor: { browser: true, export: true, server: true },
   fixedViewBackgroundColor: { browser: true, export: true, server: true },
   width: { browser: false, export: false, server: false },
-  zenModeEnabled: { browser: true, export: false, server: false },
   zoom: { browser: true, export: false, server: false },
   viewModeEnabled: { browser: false, export: false, server: false },
   showHyperlinkPopup: { browser: false, export: false, server: false },
@@ -361,6 +349,8 @@ const APP_STATE_STORAGE_CONF = (<
   activeLockedId: { browser: false, export: false, server: false },
   bindMode: { browser: true, export: false, server: false },
   colorLibrary: { browser: true, export: false, server: false },
+  textFormatLibrary: { browser: true, export: false, server: false },
+  textReplacementRules: { browser: true, export: false, server: false },
   colorTopPicks: { browser: true, export: false, server: false },
   fontTopPicks: { browser: true, export: false, server: false },
 });
@@ -406,14 +396,6 @@ export const isEraserActive = ({
 }: {
   activeTool: AppState["activeTool"];
 }) => activeTool.type === "eraser";
-
-export const isHandToolActive = ({
-  activeTool,
-}: {
-  activeTool: AppState["activeTool"];
-}) => {
-  return activeTool.type === "hand";
-};
 
 /**
  * The device the wheel mappings follow for the given preference.

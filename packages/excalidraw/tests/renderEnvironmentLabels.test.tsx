@@ -143,7 +143,7 @@ describe("bound labels re-measured with the host's render environment", () => {
       (element) => element.id === "arrow",
     ) as ExcalidrawArrowElement;
     mouse.select(arrow);
-    UI.clickTool("selection");
+    UI.useSelectionPointer();
     const [x, y] = [arrow.x + arrow.points[0][0], arrow.y + arrow.points[0][1]];
     mouse.downAt(x, y);
     mouse.moveTo(x, y + 1);

@@ -6,11 +6,7 @@ import { bindBindingElement } from "./binding";
 import { updateElbowArrowPoints } from "./elbowArrow";
 import { LinearElementEditor } from "./linearElementEditor";
 import { mutateElement } from "./mutateElement";
-import {
-  newArrowElement,
-  newElement,
-  newStickyNoteElement,
-} from "./newElement";
+import { newArrowElement, newElement } from "./newElement";
 import { aabbForElement } from "./bounds";
 import { elementsAreInFrameBounds, elementOverlapsWithFrame } from "./frame";
 import {
@@ -250,17 +246,10 @@ const cloneFlowchartNode = (
     strokeStyle: template.strokeStyle,
   };
 
-  const node =
-    template.type === "stickynote"
-      ? newStickyNoteElement({
-          type: "stickynote",
-          ...commonNodeProps,
-          baseHeight: template.baseHeight,
-        })
-      : newElement({
-          type: template.type,
-          ...commonNodeProps,
-        });
+  const node = newElement({
+    type: template.type,
+    ...commonNodeProps,
+  });
 
   invariant(
     isFlowchartNodeElement(node),

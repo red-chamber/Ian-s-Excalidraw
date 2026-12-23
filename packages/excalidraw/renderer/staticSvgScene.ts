@@ -13,17 +13,14 @@ import {
   applyDarkModeFilter,
   isTransparent,
   MIME_TYPES,
-  STICKY_NOTE_EDGE_SHADOW_OPACITY,
-  STICKY_NOTE_EDGE_SHADOW_WIDTH,
-  STICKY_NOTE_FOOTER,
-  STICKY_NOTE_SHADOW_OPACITY,
 } from "@excalidraw/common";
-import { normalizeLink, toValidURL } from "@excalidraw/common";
+import { normalizeLink } from "@excalidraw/common";
 import { hashString } from "@excalidraw/element";
 import { getUncroppedWidthAndHeight } from "@excalidraw/element";
 import {
-  createPlaceholderEmbeddableLabel,
-  getEmbedLink,
+  createGeneratedIframePlaceholder,
+  appendTableToSvg,
+  isTableElement,
 } from "@excalidraw/element";
 import { LinearElementEditor } from "@excalidraw/element";
 import {
@@ -40,7 +37,7 @@ import {
 } from "@excalidraw/element";
 import {
   isArrowElement,
-  isIframeLikeElement,
+  isIframeElement,
   isInitializedImageElement,
   isTextElement,
 } from "@excalidraw/element";
@@ -54,11 +51,6 @@ import {
 import { getCornerRadius, isPathALoop } from "@excalidraw/element";
 
 import { ShapeCache } from "@excalidraw/element";
-import {
-  getStickyNoteFooter,
-  getStickyNotePathCommands,
-  type StickyNotePathCommand,
-} from "@excalidraw/element";
 
 import { getElementAbsoluteCoords } from "@excalidraw/element";
 
@@ -184,119 +176,6 @@ const renderElementToSvg = (
       // this should not happen
       throw new Error("Selection rendering is not supported for SVG");
     }
-    case "stickynote": {
-      const getPathData = (commands: StickyNotePathCommand[]) =>
-        commands
-          .map((command) => {
-            if (command.type === "move") {
-              return `M ${command.point.x} ${command.point.y}`;
-            }
-            if (command.type === "line") {
-              return `L ${command.point.x} ${command.point.y}`;
-            }
-            return `Q ${command.control.x} ${command.control.y} ${command.point.x} ${command.point.y}`;
-          })
-          .join(" ")
-          .concat(" Z");
-
-      const createPath = (
-        commands: StickyNotePathCommand[],
-        fill: string,
-        fillOpacity?: number,
-      ) => {
-        const path = svgRoot.ownerDocument.createElementNS(SVG_NS, "path");
-        path.setAttribute("d", getPathData(commands));
-        path.setAttribute("fill", fill);
-        if (typeof fillOpacity !== "undefined") {
-          path.setAttribute("fill-opacity", `${fillOpacity}`);
-        }
-        path.setAttribute("stroke", "none");
-        return path;
-      };
-
-      const group = svgRoot.ownerDocument.createElementNS(SVG_NS, "g");
-      group.setAttribute(
-        "transform",
-        `translate(${offsetX || 0} ${
-          offsetY || 0
-        }) rotate(${degree} ${cx} ${cy})`,
-      );
-      if (opacity !== 1) {
-        group.setAttribute("opacity", `${opacity}`);
-      }
-
-      if (!isTransparent(element.backgroundColor)) {
-        const shadow = createPath(
-          getStickyNotePathCommands(element, { shadow: true }),
-          "#000",
-          STICKY_NOTE_SHADOW_OPACITY,
-        );
-        const commands = getStickyNotePathCommands(element);
-        const rect = createPath(
-          commands,
-          applyDarkModeFilter(
-            element.backgroundColor,
-            renderConfig.theme === THEME.DARK,
-          ),
-        );
-        const clipPath = svgRoot.ownerDocument.createElementNS(
-          SVG_NS,
-          "clipPath",
-        );
-        clipPath.setAttribute("id", `sticky-note-clipPath-${element.id}`);
-        clipPath.setAttribute("clipPathUnits", "userSpaceOnUse");
-        clipPath.appendChild(createPath(commands, "#000"));
-        addToRoot(clipPath, element);
-
-        const edgeShadow = createPath(commands, "none");
-        edgeShadow.setAttribute("stroke", "#000");
-        edgeShadow.setAttribute(
-          "stroke-opacity",
-          `${STICKY_NOTE_EDGE_SHADOW_OPACITY}`,
-        );
-        edgeShadow.setAttribute(
-          "stroke-width",
-          `${STICKY_NOTE_EDGE_SHADOW_WIDTH * 2}`,
-        );
-        edgeShadow.setAttribute("clip-path", `url(#${clipPath.id})`);
-
-        group.append(shadow, rect, edgeShadow);
-      }
-
-      const footer = getStickyNoteFooter(element);
-      if (footer) {
-        const dateText = svgRoot.ownerDocument.createElementNS(SVG_NS, "text");
-        dateText.setAttribute("x", `${footer.x}`);
-        dateText.setAttribute("y", `${footer.y}`);
-        dateText.setAttribute("font-family", STICKY_NOTE_FOOTER.fontFamily);
-        dateText.setAttribute("font-size", `${STICKY_NOTE_FOOTER.fontSize}px`);
-        // `text-anchor` is logical in SVG: pin the direction so an RTL host
-        // page can't flip the label to the left edge
-        dateText.setAttribute("text-anchor", "end");
-        dateText.setAttribute("direction", "ltr");
-        dateText.setAttribute(
-          "fill",
-          applyDarkModeFilter(
-            element.strokeColor,
-            renderConfig.theme === THEME.DARK,
-          ),
-        );
-        dateText.setAttribute("fill-opacity", `${STICKY_NOTE_FOOTER.opacity}`);
-        dateText.textContent = footer.text;
-        group.appendChild(dateText);
-      }
-
-      const g = maybeWrapNodesInFrameClipPath(
-        element,
-        root,
-        [group],
-        renderConfig.frameRendering,
-        elementsMap,
-      );
-
-      addToRoot(g || group, element);
-      break;
-    }
     case "rectangle":
     case "diamond":
     case "ellipse": {
@@ -311,7 +190,16 @@ const renderElementToSvg = (
         node.setAttribute("fill-opacity", `${opacity}`);
       }
       node.setAttribute("stroke-linecap", "round");
-      node.setAttribute(
+      const visual = isTableElement(element)
+        ? appendTableToSvg(
+            node,
+            element,
+            opacity,
+            renderConfig.theme,
+            renderConfig.renderEnvironment,
+          )
+        : node;
+      visual.setAttribute(
         "transform",
         `translate(${offsetX || 0} ${
           offsetY || 0
@@ -321,16 +209,15 @@ const renderElementToSvg = (
       const g = maybeWrapNodesInFrameClipPath(
         element,
         root,
-        [node],
+        [visual],
         renderConfig.frameRendering,
         elementsMap,
       );
 
-      addToRoot(g || node, element);
+      addToRoot(g || visual, element);
       break;
     }
-    case "iframe":
-    case "embeddable": {
+    case "iframe": {
       // render placeholder rectangle
       const shape = ShapeCache.generateElementShape(element, renderConfig);
       const node = roughSVGDrawWithPrecision(
@@ -352,7 +239,7 @@ const renderElementToSvg = (
       );
       addToRoot(node, element);
 
-      const label = createPlaceholderEmbeddableLabel(
+      const label = createGeneratedIframePlaceholder(
         element,
         renderConfig.renderEnvironment,
       );
@@ -367,70 +254,6 @@ const renderElementToSvg = (
         renderConfig,
       );
 
-      // render embeddable element + iframe
-      const embeddableNode = roughSVGDrawWithPrecision(
-        rsvg,
-        shape,
-        MAX_DECIMALS_FOR_SVG_EXPORT,
-      );
-      embeddableNode.setAttribute("stroke-linecap", "round");
-      embeddableNode.setAttribute(
-        "transform",
-        `translate(${offsetX || 0} ${
-          offsetY || 0
-        }) rotate(${degree} ${cx} ${cy})`,
-      );
-      while (embeddableNode.firstChild) {
-        embeddableNode.removeChild(embeddableNode.firstChild);
-      }
-      const radius = getCornerRadius(
-        Math.min(element.width, element.height),
-        element,
-      );
-
-      const embedLink = getEmbedLink(toValidURL(element.link || ""));
-
-      // if rendering embeddables explicitly disabled or
-      // embedding documents via srcdoc (which doesn't seem to work for SVGs)
-      // replace with a link instead
-      if (
-        renderConfig.renderEmbeddables === false ||
-        embedLink?.type === "document"
-      ) {
-        const anchorTag = svgRoot.ownerDocument.createElementNS(SVG_NS, "a");
-        anchorTag.setAttribute("href", normalizeLink(element.link || ""));
-        anchorTag.setAttribute("target", "_blank");
-        anchorTag.setAttribute("rel", "noopener noreferrer");
-        anchorTag.style.borderRadius = `${radius}px`;
-
-        embeddableNode.appendChild(anchorTag);
-      } else {
-        const foreignObject = svgRoot.ownerDocument.createElementNS(
-          SVG_NS,
-          "foreignObject",
-        );
-        foreignObject.style.width = `${element.width}px`;
-        foreignObject.style.height = `${element.height}px`;
-        foreignObject.style.border = "none";
-        const div = foreignObject.ownerDocument.createElementNS(SVG_NS, "div");
-        div.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
-        div.style.width = "100%";
-        div.style.height = "100%";
-        const iframe = div.ownerDocument.createElement("iframe");
-        iframe.src = embedLink?.link ?? "";
-        iframe.style.width = "100%";
-        iframe.style.height = "100%";
-        iframe.style.border = "none";
-        iframe.style.borderRadius = `${radius}px`;
-        iframe.style.top = "0";
-        iframe.style.left = "0";
-        iframe.allowFullscreen = true;
-        div.appendChild(iframe);
-        foreignObject.appendChild(div);
-
-        embeddableNode.appendChild(foreignObject);
-      }
-      addToRoot(embeddableNode, element);
       break;
     }
     case "line":
@@ -986,7 +809,7 @@ export const renderSceneToSvg = (
 
   // render elements
   orderFilledFramesForRender(elements)
-    .filter((el) => !isIframeLikeElement(el))
+    .filter((el) => !isIframeElement(el))
     .forEach((element) => {
       if (!element.isDeleted) {
         if (
@@ -1034,9 +857,9 @@ export const renderSceneToSvg = (
       }
     });
 
-  // render embeddables on top
+  // render generated iframes on top
   elements
-    .filter((el) => isIframeLikeElement(el))
+    .filter((el) => isIframeElement(el))
     .forEach((element) => {
       if (!element.isDeleted) {
         try {

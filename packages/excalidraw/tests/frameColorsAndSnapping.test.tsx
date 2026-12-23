@@ -15,7 +15,12 @@ import { pointFrom, type LocalPoint } from "@excalidraw/math";
 
 import { actionToggleLinearEditor } from "../actions/actionLinearEditor";
 import { actionToggleObjectsSnapMode } from "../actions/actionToggleObjectsSnapMode";
-import { actionChangeStrokeColor } from "../actions/actionProperties";
+import {
+  actionChangeOpacity,
+  actionChangeStrokeColor,
+  actionChangeStrokeStyle,
+  actionChangeStrokeWidth,
+} from "../actions/actionProperties";
 import {
   DEFAULT_COLOR_LIBRARY,
   LIBRARY_BLACK,
@@ -36,6 +41,78 @@ import {
   withExcalidrawDimensions,
   within,
 } from "./test-utils";
+
+it.each(["diamond", "rectangle", "ellipse"] as const)(
+  "shows the stroke on a %s when picking a visible color after hiding its stroke",
+  async (type) => {
+    await render(
+      <Excalidraw
+        UIOptions={{ shapeTextOnly: true, libraryColorsOnly: true }}
+        initialData={{ appState: { currentItemOpacity: 0 } }}
+      />,
+    );
+    const { app } = window.h;
+    expect(app.state.currentItemOpacity).toBe(100);
+    const shape = {
+      ...API.createElement({
+        type,
+        x: 50,
+        y: 60,
+        width: 180,
+        height: 120,
+        strokeColor: LIBRARY_BLACK,
+        backgroundColor: "#ffffff",
+        fillStyle: "solid",
+      }),
+      backgroundOpacity: 55,
+    };
+    API.setElements([shape]);
+    API.setSelectedElements([shape]);
+    act(() =>
+      app.actionManager.executeAction(actionChangeOpacity, "contextMenu", 0),
+    );
+    expect(app.state.currentItemOpacity).toBe(100);
+    expect(app.scene.getNonDeletedElement(shape.id)?.opacity).toBe(0);
+
+    const mouse = new Pointer("mouse");
+    mouse.rightClickAt(50, 120);
+    fireEvent.keyDown(await screen.findByTestId("objectStyle"), {
+      key: "ArrowRight",
+    });
+    const stroke = await screen.findByRole("group", { name: "Stroke" });
+    fireEvent.click(within(stroke).getByRole("button", { name: "#1971C2" }));
+
+    act(() => {
+      app.actionManager.executeAction(
+        actionChangeStrokeWidth,
+        "contextMenu",
+        "bold",
+      );
+      app.actionManager.executeAction(
+        actionChangeStrokeStyle,
+        "contextMenu",
+        "dashed",
+      );
+    });
+    const recolored = app.scene.getNonDeletedElement(shape.id)!;
+    expect(recolored).toMatchObject({
+      strokeColor: "#1971c2",
+      opacity: 100,
+      backgroundOpacity: 55,
+      strokeStyle: "dashed",
+    });
+    expect(recolored.strokeWidth).toBeGreaterThan(shape.strokeWidth);
+    const svg = await exportScene({
+      type: "svg",
+      data: { elements: [recolored] },
+      config: { colorLibrary: app.state.colorLibrary },
+    });
+    const outline = svg.querySelector('path[stroke="#1971c2"]');
+    expect(outline).not.toBeNull();
+    expect(outline).not.toHaveAttribute("stroke-opacity", "0");
+    expect(outline).toHaveAttribute("stroke-dasharray");
+  },
+);
 
 it("restores the converter's locked tint as a frame fill and paints it below children", async () => {
   const frame = API.createElement({
@@ -167,7 +244,7 @@ it("links imported and new frame titles to their outlines and the body font in t
       height: 120,
       strokeColor: red,
     }),
-    name: "Imported frame",
+    name: "# Old frame",
     customData: {
       frameTitleStyle: {
         fontSize: 30,
@@ -212,11 +289,12 @@ it("links imported and new frame titles to their outlines and the body font in t
     expect(oldTitle).toHaveStyle({
       color: LIBRARY_BLACK,
       backgroundColor: red,
-      fontSize: "30px",
+      fontSize: "22.5px",
     });
     expect(freshTitle).toHaveStyle({
       color: LIBRARY_BLACK,
       backgroundColor: LIBRARY_BLACK,
+      fontSize: "22.5px",
     });
     expect(oldTitle.style.fontFamily).toContain("Arial");
     expect(freshTitle.style.fontFamily).toContain("Arial");
@@ -231,7 +309,11 @@ it("links imported and new frame titles to their outlines and the body font in t
     expect(oldTitle).toHaveStyle({ backgroundColor: blue });
     fireEvent.doubleClick(oldTitle);
     const editor = await within(oldTitle).findByDisplayValue(old.name);
-    expect(editor).toHaveStyle({ color: LIBRARY_BLACK, backgroundColor: blue });
+    expect(editor).toHaveStyle({
+      color: LIBRARY_BLACK,
+      backgroundColor: blue,
+      fontSize: "22.5px",
+    });
     expect(editor.style.fontFamily).toContain("Arial");
     fireEvent.blur(editor);
 
@@ -251,6 +333,11 @@ it("links imported and new frame titles to their outlines and the body font in t
       (text) => text.textContent === fresh.name,
     )!;
     expect(titleText).toHaveAttribute("fill", LIBRARY_BLACK);
+    expect(titleText).toHaveAttribute("font-size", "22.5px");
+    const importedTitleText = [...svg.querySelectorAll("text")].find(
+      (text) => text.textContent === old.name,
+    );
+    expect(importedTitleText).toHaveAttribute("font-size", "22.5px");
     expect(titleText).toHaveAttribute(
       "font-family",
       getFontFamilyString({ fontFamily }),
@@ -387,36 +474,6 @@ it("puts a newly drawn line tip on a box edge away from its corners and midpoint
   const [x, y] = line.points.at(-1)!;
   expect(line.x + x).toBeCloseTo(205, 6);
   expect(line.y + y).toBeCloseTo(111, 6);
-});
-
-it("hides the decorations tied to a removed note fill and arrow stroke", async () => {
-  const note = API.createElement({
-    type: "stickynote",
-    backgroundColor: "#5496b9",
-    x: 40,
-    y: 60,
-  });
-  const arrow = API.createElement({
-    type: "arrow",
-    strokeColor: "#5496b9",
-    endArrowhead: "circle_outline",
-    x: 200,
-    y: 60,
-    points: [pointFrom<LocalPoint>(0, 0), pointFrom<LocalPoint>(100, 30)],
-  });
-  const svg = await exportScene({
-    type: "svg",
-    data: { elements: [note, arrow] },
-    config: {
-      colorLibrary: DEFAULT_COLOR_LIBRARY,
-      canvasBackgroundColor: false,
-    },
-  });
-  expect(svg.querySelector('clipPath[id^="sticky-note-clipPath-"]')).toBeNull();
-  expect(
-    svg.querySelector('path[fill="#5496b9"], path[stroke="#5496b9"]'),
-  ).toBeNull();
-  expect(svg.querySelector("ellipse, circle")).toBeNull();
 });
 
 it("pulls previously spaced elbow connectors onto the outline without breaking binding", async () => {

@@ -198,7 +198,7 @@ describe("binding text to an arrow endpoint", () => {
     it("does not highlight endpoints for other tools", () => {
       API.setElements([createArrow("arrow", [100, 300], [100, 100])]);
 
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       mouse.moveTo(100, 100);
 
       expect(h.state.textToolHover).toBeNull();
@@ -327,7 +327,7 @@ describe("binding text to an arrow endpoint", () => {
       mouse.moveTo(100, 100);
       expect(h.state.textToolHover).not.toBeNull();
 
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
       expect(h.state.textToolHover).toBeNull();
     });
   });

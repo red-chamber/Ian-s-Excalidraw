@@ -39,13 +39,11 @@ import {
   getElementBounds,
   getLineHeightInPx,
   getResizeOffsetXY,
-  getStickyNoteLayout,
   hitElementItself,
   isArrowElement,
   isFrameLikeElement,
   isNonDeletedElement,
   isOpaqueForBinding,
-  isStickyNoteElement,
   isTextBindableContainer,
   isTextElement,
   isValidTextContainer,
@@ -111,8 +109,7 @@ type AppTextDependencies = {
  * - the handle that turns a fixed-width text back into a growing one
  *
  * Every way into editing ends up here: Enter, double-click, pointerup on a
- * selected text or container, the text tool, a drag-created text or sticky
- * note, and a sticky note dropped from the toolbar.
+ * selected text or container, and the text tool.
  */
 export class AppText {
   constructor(private app: App, private dependencies: AppTextDependencies) {}
@@ -172,8 +169,7 @@ export class AppText {
   public getTextSidePanels = (): ViewportUIName[] =>
     !this.app.props.UIOptions.shapeTextOnly &&
     this.dependencies.getStylesPanelMode() === "full" &&
-    this.app.isDefaultUIEnabled() &&
-    !this.app.state.zenModeEnabled
+    this.app.isDefaultUIEnabled()
       ? ["stats", "stylesPanel"]
       : ["stats"];
 
@@ -295,15 +291,6 @@ export class AppText {
         });
         return;
       }
-      const stickyContainer =
-        container && isStickyNoteElement(container) ? container : null;
-      // sticky notes: the fit owns both the label and the note geometry
-      const stickyLayout = stickyContainer
-        ? getStickyNoteLayout(stickyContainer, styledElement, {
-            originalText: nextOriginalText,
-            renderEnvironment: this.app.renderEnvironment,
-          })
-        : null;
       // a free text stops growing at the view's width (between the side
       // panels beside its rows), or TEXT_MAX_WRAP_WIDTH, and wraps from there
       const textViewportOffsets = this.getTextViewportOffsets(
@@ -314,28 +301,19 @@ export class AppText {
       this.app.scene.replaceAllElements([
         // Not sure why we include deleted elements as well hence using deleted elements map
         ...this.app.scene.getElementsIncludingDeleted().map((_element) => {
-          if (
-            stickyLayout &&
-            _element.id === stickyContainer?.id &&
-            isStickyNoteElement(_element)
-          ) {
-            return newElementWith(_element, stickyLayout.container);
-          }
           if (_element.id === latestTextElement.id && isTextElement(_element)) {
             return newElementWith(_element, {
               originalText: nextOriginalText,
               textStyles,
               isDeleted: isDeleted ?? _element.isDeleted,
-              ...(stickyLayout?.text ??
-                // returns (wrapped) text and new dimensions
-                refreshTextDimensions(
-                  styledElement,
-                  getContainerElement(_element, elementsMap),
-                  elementsMap,
-                  nextOriginalText,
-                  maxWidth,
-                  this.app.renderEnvironment,
-                )),
+              ...refreshTextDimensions(
+                styledElement,
+                getContainerElement(_element, elementsMap),
+                elementsMap,
+                nextOriginalText,
+                maxWidth,
+                this.app.renderEnvironment,
+              ),
             });
           }
           return _element;
@@ -365,18 +343,6 @@ export class AppText {
         });
         if (scroll) {
           this.app.viewport.translate(scroll);
-        }
-      }
-
-      if (stickyContainer) {
-        // the note may have grown or shrunk — arrows bound to it must follow
-        const latestContainer = this.app.scene.getNonDeletedElement(
-          stickyContainer.id,
-        );
-        if (latestContainer) {
-          updateBoundElements(latestContainer, this.app.scene, {
-            renderEnvironment: this.app.renderEnvironment,
-          });
         }
       }
     };
@@ -416,12 +382,8 @@ export class AppText {
 
           // keyboard-submit keeps focus on the edited object. For bound text, keep
           // the container selected even if the text becomes empty and is deleted.
-          // The autoshape tool stays active through the editing session and never
-          // selects anything — don't fight the finalize action's selection reset.
           const elementIdToSelect =
-            viaKeyboard &&
-            !this.app.isToolLocked() &&
-            this.app.state.activeTool.type !== "autoshape"
+            viaKeyboard && !this.app.isToolLocked()
               ? element.containerId || (!isDeleted ? element.id : null)
               : null;
 
@@ -468,12 +430,7 @@ export class AppText {
             });
           });
 
-          // tools that survive the submit (locked, or autoshape's
-          // double-click-to-type flow) need their cursor back
-          if (
-            this.app.isToolLocked() ||
-            this.app.state.activeTool.type === "autoshape"
-          ) {
+          if (this.app.isToolLocked()) {
             this.app.cursor.applyForTool();
           }
 
@@ -538,7 +495,7 @@ export class AppText {
       text: "",
       fontSize: state.currentItemFontSize,
       fontFamily: state.currentItemFontFamily,
-      textAlign: "center",
+      textAlign: "left",
       verticalAlign: VERTICAL_ALIGN.MIDDLE,
       strokeColor: getDefaultShapeTextColor(
         state.colorLibrary,
@@ -1079,7 +1036,7 @@ export class AppText {
       ) {
         return;
       }
-      if (!textElement && !isStickyNoteElement(container)) {
+      if (!textElement) {
         return;
       }
     }
@@ -1147,8 +1104,7 @@ export class AppText {
       !existingTextElement &&
       shouldBindToContainer &&
       container &&
-      !isArrowElement(container) &&
-      !isStickyNoteElement(container)
+      !isArrowElement(container)
     ) {
       const fontString = {
         fontSize,
@@ -1222,11 +1178,7 @@ export class AppText {
       newTextElement({
         x: newTextElementPosition.x,
         y: newTextElementPosition.y,
-        // a note's stroke color is its text color: the label inherits it
-        strokeColor:
-          shouldBindToContainer && isStickyNoteElement(container)
-            ? container.strokeColor
-            : this.app.state.currentItemStrokeColor,
+        strokeColor: this.app.state.currentItemStrokeColor,
         backgroundColor: this.app.state.currentItemBackgroundColor,
         fillStyle: this.app.state.currentItemFillStyle,
         strokeWidth: this.app.getCurrentItemStrokeWidth("text"),
@@ -1235,10 +1187,6 @@ export class AppText {
         opacity: this.app.state.currentItemOpacity,
         text: "",
         fontSize,
-        baseFontSize:
-          shouldBindToContainer && isStickyNoteElement(container)
-            ? fontSize
-            : null,
         fontFamily,
         textAlign:
           arrowEndpointBinding?.textAlign ??

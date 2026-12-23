@@ -148,13 +148,13 @@ body.excalidraw-cursor-resize * {
     }
   }
 
-  &__embeddable {
+  &__generated-iframe {
     width: 100%;
     height: 100%;
     border: 0;
   }
 
-  &__embeddable-container {
+  &__generated-iframe-container {
     position: absolute;
     z-index: 2;
     transform-origin: top left;
@@ -913,7 +913,6 @@ body.excalidraw-cursor-resize * {
     margin-inline-start: 0.6em;
   }
 
-  .undo-redo-buttons,
   .eraser-buttons {
     display: grid;
     grid-auto-flow: column;
@@ -962,95 +961,6 @@ body.excalidraw-cursor-resize * {
     }
   }
 
-  .zen-mode-visibility {
-    visibility: visible;
-    opacity: 1;
-    height: auto;
-    width: auto;
-    transition: opacity 0.5s;
-
-    &.zen-mode-visibility--hidden {
-      visibility: hidden;
-      opacity: 0;
-      height: 0;
-      width: 0;
-      transition: opacity 0.5s;
-    }
-  }
-
-  // in zen mode, canvas controls render without background/border/shadow
-  // (hover/active states still apply). Popups & dialogs are unaffected.
-  &.excalidraw--zen-mode {
-    .App-toolbar,
-    .zoom-actions {
-      background-color: transparent;
-      box-shadow: none;
-    }
-
-    // :focus-visible excluded: the keyboard focus ring is a box-shadow
-    .main-menu-trigger,
-    .scroll-back-to-content,
-    .disable-zen-mode {
-      &:not(:active, :focus-visible) {
-        border-color: transparent;
-        box-shadow: none;
-      }
-    }
-
-    .main-menu-trigger,
-    .scroll-back-to-content,
-    .disable-zen-mode {
-      &:not(:hover, :active) {
-        background-color: transparent !important;
-      }
-    }
-
-    // zoom buttons (no zoom menu): only show the zoom level (fade out in
-    // place, same as other zen-hidden UI). Hides the tooltip wrappers so they
-    // don't show tooltips either.
-    .zoom-out-button-wrapper,
-    .zoom-in-button-wrapper {
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-
-      // the buttons set their own `visibility: visible`
-      // (.ToolIcon_type_button--show), which would keep them focusable
-      .zoom-button {
-        visibility: hidden;
-      }
-    }
-
-    .reset-zoom-button {
-      border-radius: var(--border-radius-lg) !important;
-    }
-
-    // shift into the hidden zoom-out button's place
-    .reset-zoom-button-wrapper {
-      transform: translateX(calc(-1 * var(--lg-button-size)));
-
-      :root[dir="rtl"] & {
-        transform: translateX(var(--lg-button-size));
-      }
-    }
-  }
-
-  // fade the chrome in/out only while toggling zen mode (see
-  // App.markZenModeTransition) so hover transitions stay instant
-  &[data-zen-mode-transition] {
-    .App-toolbar,
-    .zoom-actions,
-    .main-menu-trigger,
-    .scroll-back-to-content {
-      transition: background-color var(--zen-mode-transition-duration)
-          ease-in-out,
-        border-color var(--zen-mode-transition-duration) ease-in-out,
-        box-shadow var(--zen-mode-transition-duration) ease-in-out,
-        opacity var(--zen-mode-transition-duration) ease-in-out,
-        visibility var(--zen-mode-transition-duration);
-    }
-  }
-
   .disable-pointerEvents {
     pointer-events: none !important;
   }
@@ -1078,17 +988,15 @@ body.excalidraw-cursor-resize * {
     }
 
     // with the active tool allowed (`interaction.enabled.tools`), touch
-    // input drives the tool again — e.g. laser strokes must not scroll the
-    // page
+    // input drives the tool again.
     &.excalidraw--tools canvas {
       touch-action: none;
     }
 
-    // override inline pointer-events set when embeddable is active
-    // (also covers custom `renderEmbeddable` content) — unless embeds are
-    // an allowed interaction, in which case the inline (activation-driven)
+    // override inline pointer-events set when generated-iframe is active
+    // Unless generated content is interactive, override the activation-driven
     // pointer-events apply, same as in view mode
-    &:not(.excalidraw--embeds) .excalidraw__embeddable-container__inner {
+    &:not(.excalidraw--embeds) .excalidraw__generated-iframe-container__inner {
       pointer-events: none !important;
     }
   }
@@ -1297,17 +1205,17 @@ body.excalidraw-cursor-resize * {
   }
 }
 
-.excalidraw__embeddable-container {
-  .excalidraw__embeddable-container__inner {
+.excalidraw__generated-iframe-container {
+  .excalidraw__generated-iframe-container__inner {
     position: relative;
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: var(--embeddable-radius);
+    border-radius: var(--generated-iframe-radius);
   }
 
-  .excalidraw__embeddable__generating {
+  .excalidraw__generated-iframe__generating {
     position: absolute;
     z-index: 1;
     bottom: 1rem;
@@ -1332,23 +1240,23 @@ body.excalidraw-cursor-resize * {
     }
   }
 
-  .excalidraw__embeddable__outer {
+  .excalidraw__generated-iframe__outer {
     width: 100%;
     height: 100%;
   }
 
-  .excalidraw__embeddable__content {
+  .excalidraw__generated-iframe__content {
     width: 100%;
     height: 100%;
     transform-origin: top left;
 
     &,
     & > * {
-      border-radius: var(--embeddable-radius);
+      border-radius: var(--generated-iframe-radius);
     }
   }
 
-  .excalidraw__embeddable-hint {
+  .excalidraw__generated-iframe-hint {
     position: absolute;
     z-index: 1;
     background: rgba(0, 0, 0, 0.5);

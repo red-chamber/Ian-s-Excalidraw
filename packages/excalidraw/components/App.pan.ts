@@ -1,6 +1,5 @@
 import { CURSOR_TYPE, EVENT, POINTER_BUTTON } from "@excalidraw/common";
 
-import { isHandToolActive } from "../appState";
 import { withBatchedUpdates, withBatchedUpdatesThrottled } from "../reactUtils";
 
 import type React from "react";
@@ -11,8 +10,7 @@ const SECONDARY_BUTTON_PAN_THRESHOLD = 5; // px
 
 /**
  * The drag-pan: a pointer drag that moves the canvas — the wheel or the
- * secondary button, the main button while space is held or the hand tool
- * is active, or any button in view mode. One session at a time, owning its
+ * secondary button, the main button while space is held, or any button in view mode. One session at a time, owning its
  * window listeners and teardown; wheel input is gated on it (see
  * `AppWheel`).
  *
@@ -59,14 +57,10 @@ export class AppPan {
 
   /**
    * Whether the pointer is navigating the viewport rather than acting on the
-   * scene — space held to pan, a pan in progress, a scrollbar drag, or the
-   * hand tool. Hover and cursor then belong to the navigation.
+   * scene — space held to pan, a pan in progress, or a scrollbar drag.
    */
   isNavigating = () =>
-    this.spaceHeld ||
-    this.active ||
-    this.dependencies.isDraggingScrollBar() ||
-    isHandToolActive(this.app.state);
+    this.spaceHeld || this.active || this.dependencies.isDraggingScrollBar();
 
   /** applies the pointer move still waiting for its frame, if any */
   flushMove = () => {
@@ -111,8 +105,7 @@ export class AppPan {
         this.dependencies.getPointerCount() <= 1 &&
         (((event.button === POINTER_BUTTON.WHEEL ||
           isSecondary ||
-          (event.button === POINTER_BUTTON.MAIN && this.spaceHeld) ||
-          isHandToolActive(app.state)) &&
+          (event.button === POINTER_BUTTON.MAIN && this.spaceHeld)) &&
           // reachable while non-interactive when the active tool is allowed
           // via `interaction.enabled.tools` — panning must remain gated on
           // `navigation` then

@@ -1026,7 +1026,6 @@ describe("duplicating list items", () => {
 
   it.each([
     ["rectangle", "9. foo", "10. foo"],
-    ["stickynote", "9. foo", "10. foo"],
     ["ellipse", "3", "4"],
   ] as const)(
     "advances the marker of a %s label %j",

@@ -6,13 +6,9 @@ import {
   throttleRAF,
 } from "@excalidraw/common";
 import { isElementLink } from "@excalidraw/element";
-import { createPlaceholderEmbeddableLabel } from "@excalidraw/element";
+import { createGeneratedIframePlaceholder } from "@excalidraw/element";
 import { getBoundTextElement } from "@excalidraw/element";
-import {
-  isEmbeddableElement,
-  isIframeLikeElement,
-  isTextElement,
-} from "@excalidraw/element";
+import { isIframeElement, isTextElement } from "@excalidraw/element";
 import {
   elementOverlapsWithFrame,
   getTargetFrame,
@@ -484,7 +480,7 @@ const _renderStaticScene = ({
   // Paint visible elements
   const abbreviatedGroups = new Set<string>();
   orderFilledFramesForRender(visibleElements)
-    .filter((el) => !isIframeLikeElement(el))
+    .filter((el) => !isIframeElement(el))
     .forEach((element) => {
       try {
         if (
@@ -557,9 +553,9 @@ const _renderStaticScene = ({
       }
     });
 
-  // render embeddables on top
+  // render generated iframes on top
   visibleElements
-    .filter((el) => isIframeLikeElement(el))
+    .filter((el) => isIframeElement(el))
     .forEach((element) => {
       try {
         const renderState = getRenderState(element);
@@ -577,16 +573,13 @@ const _renderStaticScene = ({
           );
 
           if (
-            isIframeLikeElement(element) &&
-            (isExporting ||
-              (isEmbeddableElement(element) &&
-                renderConfig.embedsValidationStatus.get(element.id) !==
-                  true)) &&
+            isIframeElement(element) &&
+            isExporting &&
             element.width &&
             element.height
           ) {
             const label = {
-              ...createPlaceholderEmbeddableLabel(
+              ...createGeneratedIframePlaceholder(
                 element,
                 renderConfig.renderEnvironment,
               ),

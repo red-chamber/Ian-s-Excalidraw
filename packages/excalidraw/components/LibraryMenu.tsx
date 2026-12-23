@@ -42,6 +42,8 @@ import {
 import LibraryMenuItems from "./LibraryMenuItems";
 import { ColorLibraryPanel } from "./ColorLibrary";
 import Spinner from "./Spinner";
+import { TextFormatLibraryPanel } from "./TextFormatLibrary";
+import { TextReplacementLibraryPanel } from "./TextReplacementLibrary";
 
 import "./LibraryMenu.scss";
 
@@ -302,13 +304,25 @@ export const LibraryMenu = memo(() => {
     setAppState({
       selectedElementIds: {},
       selectedGroupIds: {},
-      activeEmbeddable: null,
+      activeIframe: null,
     });
   }, [setAppState]);
 
   return (
     <>
-      <ColorLibraryPanel />
+      {app.props.UIOptions.shapeTextOnly ? (
+        <div className="library-menu-preferences">
+          <ColorLibraryPanel />
+          <TextFormatLibraryPanel
+            textFormatLibrary={appState.textFormatLibrary}
+            colorLibrary={appState.colorLibrary}
+            theme={appState.theme}
+          />
+          <TextReplacementLibraryPanel rules={appState.textReplacementRules} />
+        </div>
+      ) : (
+        <ColorLibraryPanel />
+      )}
       <LibraryMenuContent
         pendingElements={pendingElements}
         onInsertLibraryItems={onInsertLibraryItems}

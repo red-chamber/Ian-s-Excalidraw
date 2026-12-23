@@ -15,6 +15,16 @@
     margin-bottom: 1.5rem;
   }
 
+  .Dialog--draggable .Dialog__title {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+
+    &:active {
+      cursor: grabbing;
+    }
+  }
+
   .Dialog__close {
     color: var(--color-gray-40);
     margin: 0;

@@ -1,4 +1,10 @@
-import { Prec, StateEffect, StateField, Transaction } from "@codemirror/state";
+import {
+  EditorState,
+  Prec,
+  StateEffect,
+  StateField,
+  Transaction,
+} from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, keymap } from "@codemirror/view";
 import {
   defaultKeymap,
@@ -13,6 +19,7 @@ import {
   appendMathRun,
   getMathSpans,
   getReadyMathVector,
+  getTextHeadings,
   mapTextStyles,
 } from "@excalidraw/element";
 
@@ -20,10 +27,28 @@ import type { MathSpan, TextStyleRange } from "@excalidraw/element";
 
 import { t } from "../i18n";
 
-import type { EditorState } from "@codemirror/state";
+import { getInlineMathShortcut } from "./inlineMathShortcut";
+
+import type { SelectionRange } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
 
 type Vector = NonNullable<ReturnType<typeof getReadyMathVector>>;
+
+export type PendingMathWrap = {
+  source: string;
+  selection: { anchor: number; head: number };
+  styles: readonly TextStyleRange[];
+};
+
+const wrapSelectionInMath = ({ from, to, anchor, head }: SelectionRange) => ({
+  changes: [
+    { from, insert: "$" },
+    { from: to, insert: "$" },
+  ],
+  selection: { anchor: anchor + 1, head: head + 1 },
+  annotations: isolateHistory.of("full"),
+  userEvent: "input.type",
+});
 
 class FormulaWidget extends WidgetType {
   constructor(
@@ -185,6 +210,28 @@ const styleDecorations = EditorView.decorations.compute(
   },
 );
 
+const headingDecorations = EditorView.decorations.compute(
+  ["doc", "selection"],
+  (state) => {
+    const ranges = state.selection.ranges;
+    return Decoration.set(
+      getTextHeadings(state.doc.toString()).flatMap((heading) => [
+        Decoration.line({
+          attributes: {
+            style: "font-size:" + heading.scale + "em; font-weight:bold",
+          },
+        }).range(heading.from),
+        ...(ranges.some(
+          ({ from, to }) => to >= heading.from && from <= heading.to,
+        )
+          ? []
+          : [Decoration.replace({}).range(heading.from, heading.contentFrom)]),
+      ]),
+      true,
+    );
+  },
+);
+
 const editorTheme = EditorView.theme({
   "&": {
     color: "inherit",
@@ -216,6 +263,7 @@ export const mountMathTextEditor = (
   anchor: HTMLTextAreaElement,
   options: {
     textStyles: readonly TextStyleRange[];
+    pendingMathWrap?: PendingMathWrap;
     onInput: (styles: readonly TextStyleRange[], source: string) => void;
     onBlur: () => void;
     onKeyDown: (event: KeyboardEvent) => void;
@@ -239,18 +287,43 @@ export const mountMathTextEditor = (
     anchor.selectionDirection === "backward"
       ? { anchor: anchor.selectionEnd, head: anchor.selectionStart }
       : { anchor: anchor.selectionStart, head: anchor.selectionEnd };
-  const view = new EditorView({
-    doc: anchor.value,
-    selection: initialSelection,
-    root: doc,
+  const { pendingMathWrap } = options;
+  let state = EditorState.create({
+    doc: pendingMathWrap?.source ?? anchor.value,
+    selection: pendingMathWrap?.selection ?? initialSelection,
     extensions: [
       formulaSpans,
       formulaField,
-      textStylesField.init(() => options.textStyles),
+      textStylesField.init(() => pendingMathWrap?.styles ?? options.textStyles),
       colorResolverField.init(() => options.colorForDisplay),
       styleDecorations,
+      headingDecorations,
       editorTheme,
       EditorView.lineWrapping,
+      EditorView.inputHandler.of((editor, from, to, input) => {
+        if (editor.composing || input !== "k" || from < 1) {
+          return false;
+        }
+        const shortcut = getInlineMathShortcut(
+          editor.state.sliceDoc(from - 1, from),
+          input,
+          from,
+          to,
+        );
+        if (!shortcut) {
+          return false;
+        }
+        editor.dispatch({
+          changes: {
+            from: shortcut.from,
+            to: shortcut.to,
+            insert: shortcut.insert,
+          },
+          selection: { anchor: shortcut.caret },
+          userEvent: "input.type",
+        });
+        return true;
+      }),
       history(),
       invertedEffects.of((transaction) => {
         const previous = transaction.startState.field(textStylesField);
@@ -303,6 +376,16 @@ export const mountMathTextEditor = (
     ],
   });
 
+  if (pendingMathWrap) {
+    // Keep the first wrap undoable when it causes the textarea to switch editors.
+    state = state.update({
+      ...wrapSelectionInMath(state.selection.main),
+      selection: initialSelection,
+      effects: setStyles.of(options.textStyles),
+    }).state;
+  }
+  const view = new EditorView({ state, root: doc });
+
   const syncStyle = () => {
     parent.style.cssText = anchor.style.cssText;
     parent.style.visibility = "visible";
@@ -335,6 +418,12 @@ export const mountMathTextEditor = (
     },
     syncStyle,
     getStyles: () => view.state.field(textStylesField),
+    wrapSelectionInMath: () => {
+      const selection = view.state.selection.main;
+      if (!selection.empty) {
+        view.dispatch(wrapSelectionInMath(selection));
+      }
+    },
     setStyles: (styles: readonly TextStyleRange[]) => {
       view.dispatch({
         effects: setStyles.of(styles),

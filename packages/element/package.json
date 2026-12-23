@@ -96,7 +96,7 @@
     "perfect-freehand": "1.2.0"
   },
   "devDependencies": {
-    "@excalidraw/laser-pointer": "workspace:*",
+    "@excalidraw/stroke-trail": "workspace:*",
     "@testing-library/dom": "10.4.0",
     "@testing-library/react": "16.2.0",
     "react": "19.0.0",

@@ -1,6 +1,5 @@
 import {
   COLOR_PALETTE,
-  DEFAULT_STICKY_NOTE_BG,
   FRAME_STYLE,
   applyDarkModeFilter,
   colorToHex,
@@ -29,7 +28,7 @@ export const DEFAULT_COLOR_LIBRARY: ColorLibrary = {
     COLOR_PALETTE.white,
     COLOR_PALETTE.red[4],
     COLOR_PALETTE.orange[3],
-    DEFAULT_STICKY_NOTE_BG,
+    "#ffdf6b",
     COLOR_PALETTE.green[4],
     COLOR_PALETTE.blue[4],
   ],
@@ -180,12 +179,13 @@ export const getFrameTitleStyle = (
     ? normalizeLibraryColor(style.backgroundColor)
     : null;
   return {
-    fontSize:
-      typeof style?.fontSize === "number" &&
-      style.fontSize >= 1 &&
-      style.fontSize <= 100
-        ? style.fontSize
-        : FRAME_STYLE.nameFontSize,
+    fontSize: linked
+      ? FRAME_STYLE.linkedNameFontSize
+      : typeof style?.fontSize === "number" &&
+        style.fontSize >= 1 &&
+        style.fontSize <= 100
+      ? style.fontSize
+      : FRAME_STYLE.nameFontSize,
     color: linked
       ? LIBRARY_BLACK
       : typeof style?.color === "string"

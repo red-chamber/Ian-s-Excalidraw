@@ -53,7 +53,6 @@ import {
 import { getBindingGap, maxBindingDistance_simple } from "./binding";
 
 import { getGlobalFixedPointForBindableElement } from "./binding";
-import { getStickyNoteCornerRadius } from "./stickyNote";
 
 import type {
   ElementsMap,
@@ -259,10 +258,10 @@ export function deconstructRectanguloidElement(
     return cachedShape;
   }
 
-  let radius =
-    element.type === "stickynote"
-      ? getStickyNoteCornerRadius(element)
-      : getCornerRadius(Math.min(element.width, element.height), element);
+  let radius = getCornerRadius(
+    Math.min(element.width, element.height),
+    element,
+  );
 
   if (radius === 0) {
     radius = 0.01;
@@ -945,10 +944,10 @@ export const getNearestOutlineSnapPoint = (
       );
     }
   } else if (element.type !== "ellipse") {
-    const radius =
-      element.type === "stickynote"
-        ? getStickyNoteCornerRadius(element)
-        : getCornerRadius(Math.min(element.width, element.height), element);
+    const radius = getCornerRadius(
+      Math.min(element.width, element.height),
+      element,
+    );
     const { x, y, width, height } = element;
     const corners = radius
       ? deconstructRectanguloidElement(element)[1].map((corner) =>

@@ -12,7 +12,6 @@ import type {
   NonDeletedSceneElementsMap,
 } from "@excalidraw/element/types";
 
-import { actionToggleZenMode } from "../actions";
 import {
   actionResetZoom,
   actionZoomIn,
@@ -40,7 +39,7 @@ import {
   useExcalidrawSetAppState,
 } from "./App.context";
 import DropdownMenu from "./dropdownMenu/DropdownMenu";
-import { Tooltip } from "./Tooltip";
+
 import { PropertiesPopover } from "./PropertiesPopover";
 import {
   sharpArrowIcon,
@@ -158,18 +157,6 @@ export const SelectedShapeActions = ({
     app,
   );
 
-  // the bucket fill tool configures only the fill it creates: color, fill
-  // style, and opacity (shared `currentItem*` values; no stroke properties)
-  if (appState.activeTool.type === "bucketfill") {
-    return (
-      <div className="selected-shape-actions">
-        <div>{renderAction("changeBucketFillBackgroundColor")}</div>
-        {renderAction("changeFillStyle")}
-        {renderAction("changeOpacity")}
-      </div>
-    );
-  }
-
   return (
     <div className="selected-shape-actions">
       <div>{predicates.strokeColor && renderAction("changeStrokeColor")}</div>
@@ -246,8 +233,6 @@ const CombinedShapeProperties = ({
     predicates.hasSelection ||
     (appState.activeTool.type !== "selection" &&
       appState.activeTool.type !== "eraser" &&
-      appState.activeTool.type !== "hand" &&
-      appState.activeTool.type !== "laser" &&
       appState.activeTool.type !== "lasso");
   const isOpen = appState.openPopup === "compactStrokeStyles";
 
@@ -646,14 +631,9 @@ export const CompactShapeActions = ({
         </div>
       )}
 
-      {/* Background Color (the bucket fill variant excludes `transparent`) */}
       {predicates.backgroundColor && (
         <div className="compact-action-item">
-          {renderAction(
-            appState.activeTool.type === "bucketfill"
-              ? "changeBucketFillBackgroundColor"
-              : "changeBackgroundColor",
-          )}
+          {renderAction("changeBackgroundColor")}
         </div>
       )}
 
@@ -806,14 +786,9 @@ export const MobileShapeActions = ({
             {renderAction("changeStrokeColor")}
           </div>
         )}
-        {/* Background Color (the bucket fill variant excludes `transparent`) */}
         {predicates.backgroundColor && (
           <div className="compact-action-item">
-            {renderAction(
-              appState.activeTool.type === "bucketfill"
-                ? "changeBucketFillBackgroundColor"
-                : "changeBackgroundColor",
-            )}
+            {renderAction("changeBackgroundColor")}
           </div>
         )}
         <CombinedShapeProperties
@@ -872,8 +847,6 @@ export const MobileShapeActions = ({
           gap: GAP,
         }}
       >
-        <div className="compact-action-item">{renderAction("undo")}</div>
-        <div className="compact-action-item">{renderAction("redo")}</div>
         {showDuplicateOutside && (
           <div className="compact-action-item">
             {renderAction("duplicateSelection")}
@@ -898,12 +871,10 @@ export const ZoomActions = ({
   actionManager,
   zoomUIEnabled,
   minimapUIEnabled,
-  zenModeEnabled,
 }: {
   actionManager: ActionManager;
   zoomUIEnabled: boolean;
   minimapUIEnabled: boolean;
-  zenModeEnabled: boolean;
 }) => (
   <div className={CLASSES.ZOOM_ACTIONS}>
     {zoomUIEnabled &&
@@ -917,11 +888,7 @@ export const ZoomActions = ({
         </>
       ))}
     {minimapUIEnabled && (
-      <div
-        className={clsx("minimap-toggle zen-mode-transition", {
-          "transition-bottom": zenModeEnabled,
-        })}
-      >
+      <div className="minimap-toggle">
         {actionManager.renderAction("minimap")}
       </div>
     )}
@@ -998,45 +965,6 @@ const ZoomMenu = ({ actionManager }: { actionManager: ActionManager }) => {
     </DropdownMenu>
   );
 };
-
-export const UndoRedoActions = ({
-  renderAction,
-  className,
-}: {
-  renderAction: ActionManager["renderAction"];
-  className?: string;
-}) => (
-  <div className={`undo-redo-buttons ${className}`}>
-    <div className="undo-button-container">
-      <Tooltip label={t("buttons.undo")} delay>
-        {renderAction("undo")}
-      </Tooltip>
-    </div>
-    <div className="redo-button-container">
-      <Tooltip label={t("buttons.redo")} delay>
-        {renderAction("redo")}
-      </Tooltip>
-    </div>
-  </div>
-);
-
-export const ExitZenModeButton = ({
-  actionManager,
-  showExitZenModeBtn,
-}: {
-  actionManager: ActionManager;
-  showExitZenModeBtn: boolean;
-}) => (
-  <button
-    type="button"
-    className={clsx("disable-zen-mode", {
-      "disable-zen-mode--visible": showExitZenModeBtn,
-    })}
-    onClick={() => actionManager.executeAction(actionToggleZenMode)}
-  >
-    {t("buttons.exitZenMode")}
-  </button>
-);
 
 export const ExitViewModeButton = ({
   actionManager,

@@ -2,6 +2,7 @@ import { getFontString } from "@excalidraw/common";
 import { clamp } from "@excalidraw/math";
 
 import { wrapText } from "./textWrapping";
+import { isTableElement } from "./table";
 import {
   getLineHeightInPx,
   getLineWidth,
@@ -27,7 +28,7 @@ export type ShapeTextBox = Readonly<{
 export const isShapeTextContainer = <T extends ExcalidrawElement>(
   element: T | null | undefined,
 ): element is T & ExcalidrawGenericElement =>
-  element?.type === "rectangle" ||
+  (element?.type === "rectangle" && !isTableElement(element)) ||
   element?.type === "diamond" ||
   (element?.type === "ellipse" && !element.arc);
 
@@ -103,9 +104,12 @@ export const getShapeTextLayout = (
     : fitShapeTextBox(container);
   const geometry = getShapeTextGeometry(container, box);
   const width = Math.max(1, geometry.width);
-  const styled = element.textStyles?.length
-    ? measureTextElementRuns(element, width, renderEnvironment, originalText)
-    : null;
+  const styled = measureTextElementRuns(
+    element,
+    width,
+    renderEnvironment,
+    originalText,
+  );
   return {
     ...geometry,
     shapeTextBox: box,

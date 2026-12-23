@@ -4,13 +4,12 @@ import React from "react";
 import {
   CLASSES,
   DEFAULT_SIDEBAR,
-  TOOL_TYPE,
   arrayToMap,
   capitalizeString,
   isShallowEqual,
 } from "@excalidraw/common";
 
-import { getColorUpdate, mutateElement } from "@excalidraw/element";
+import { mutateElement } from "@excalidraw/element";
 
 import { showSelectedShapeActions } from "@excalidraw/element";
 
@@ -30,23 +29,16 @@ import { useAtom, useAtomValue } from "../editor-jotai";
 import { useToolbarFolding } from "../hooks/useToolbarFolding";
 import {
   getDefaultMoreTools,
-  getPrimarySelectionTool,
   isToolbarToolAvailable,
 } from "../toolbarPreferences";
 
 import { t } from "../i18n";
 import { getScrollToContentState, getSelectedElements } from "../scene";
-import {
-  getColorTargetAppStateUpdates,
-  resolveColorTarget,
-  type ColorDefaultKey,
-} from "../actions/colorTargets";
+import { getColorTargetAppStateUpdates } from "../actions/colorTargets";
 
 import {
   SelectedShapeActions,
   CompactShapeActions,
-  ExitZenModeButton,
-  UndoRedoActions,
   ZoomActions,
 } from "./Actions";
 import { LoadingMessage } from "./LoadingMessage";
@@ -74,6 +66,7 @@ import ElementLinkDialog from "./ElementLinkDialog";
 import { ErrorDialog } from "./ErrorDialog";
 import { FormulaDialog } from "./FormulaDialog";
 import { TextFindReplaceDialog } from "./TextFindReplaceDialog";
+import { InsertTableDialog, EditTableDialog } from "./TableDialogs";
 import { EyeDropper, activeEyeDropperAtom } from "./EyeDropper";
 import { HelpButton } from "./HelpButton";
 import { FloatingStatusStack } from "./regions/FloatingStatusStack";
@@ -82,7 +75,6 @@ import { HelpDialog } from "./HelpDialog";
 import { ImageExportDialog } from "./ImageExportDialog";
 import { Island } from "./Island";
 import { JSONExportDialog } from "./JSONExportDialog";
-import { LaserPointerButton } from "./LaserPointerButton";
 import { Toast } from "./Toast";
 import { Toolbar } from "./Toolbar";
 import { ToolbarCustomizationDialog } from "./ToolbarCustomizationDialog";
@@ -118,7 +110,6 @@ interface LayerUIProps {
   elements: readonly NonDeletedExcalidrawElement[];
   onLockToggle: () => void;
   onPenModeToggle: AppClassProperties["togglePenMode"];
-  showExitZenModeBtn: boolean;
   langCode: Language["code"];
   renderTopLeftUI?: ExcalidrawProps["renderTopLeftUI"];
   renderTopRightUI?: ExcalidrawProps["renderTopRightUI"];
@@ -181,7 +172,6 @@ const LayerUI = ({
   canvas,
   onLockToggle,
   onPenModeToggle,
-  showExitZenModeBtn,
   renderTopLeftUI,
   renderTopRightUI,
   renderCustomStats,
@@ -202,12 +192,11 @@ const LayerUI = ({
   const stylesPanelMode = useStylesPanelMode();
   const isCompactStylesPanel = stylesPanelMode === "compact";
   const { toolbarPinnedTools, toolbarHiddenTools } = appState;
-  const primarySelectionTool = getPrimarySelectionTool(appState);
   const imageAvailable = isToolbarToolAvailable(app, "image");
   const magicframeAvailable = isToolbarToolAvailable(app, "magicframe");
   const extraToolbarTools = React.useMemo(
     () =>
-      getDefaultMoreTools(stylesPanelMode, primarySelectionTool).filter(
+      getDefaultMoreTools(stylesPanelMode).filter(
         (type) =>
           toolbarPinnedTools.includes(type) &&
           !toolbarHiddenTools.includes(type) &&
@@ -216,7 +205,6 @@ const LayerUI = ({
       ),
     [
       stylesPanelMode,
-      primarySelectionTool,
       toolbarPinnedTools,
       toolbarHiddenTools,
       imageAvailable,
@@ -245,7 +233,6 @@ const LayerUI = ({
         toolbarRowGap: 1,
         toolbarInnerRowGap: 0.5,
         islandPadding: 1,
-        collabMarginLeft: 8,
       }
     : {
         menuTopGap: 6,
@@ -253,7 +240,6 @@ const LayerUI = ({
         toolbarRowGap: 1,
         toolbarInnerRowGap: 1,
         islandPadding: 1,
-        collabMarginLeft: 8,
       };
 
   const TunnelsJotaiProvider = tunnels.tunnelsJotai.Provider;
@@ -354,9 +340,7 @@ const LayerUI = ({
     return (
       <Section
         heading="selectedShapeActions"
-        className={clsx("selected-shape-actions zen-mode-transition", {
-          "transition-left": appState.zenModeEnabled,
-        })}
+        className="selected-shape-actions"
       >
         {isCompactStylesPanel ? (
           <Island
@@ -410,7 +394,6 @@ const LayerUI = ({
     const shouldShowStats =
       defaultUIEnabled &&
       appState.stats.open &&
-      !appState.zenModeEnabled &&
       !appState.viewModeEnabled &&
       appState.openDialog?.name !== "elementLinkSelector";
 
@@ -512,40 +495,17 @@ const LayerUI = ({
                       <Stack.Col gap={spacing.toolbarColGap} align="start">
                         <Stack.Row
                           gap={spacing.toolbarRowGap}
-                          className={clsx("App-toolbar-container", {
-                            "zen-mode": appState.zenModeEnabled,
-                          })}
+                          className="App-toolbar-container"
                         >
                           <Toolbar
                             app={app}
                             appState={appState}
-                            setAppState={setAppState}
                             onPenModeToggle={onPenModeToggle}
                             onLockToggle={onLockToggle}
                             heading={heading}
                             foldedTools={foldedToolbarTools}
                             extraToolbarTools={extraToolbarTools}
                           />
-                          {isCollaborating && (
-                            <Island
-                              style={{
-                                marginLeft: spacing.collabMarginLeft,
-                                alignSelf: "center",
-                                height: "fit-content",
-                              }}
-                            >
-                              <LaserPointerButton
-                                title={t("toolBar.laser")}
-                                checked={
-                                  appState.activeTool.type === TOOL_TYPE.laser
-                                }
-                                onChange={() =>
-                                  app.setActiveTool({ type: TOOL_TYPE.laser })
-                                }
-                                isMobile
-                              />
-                            </Island>
-                          )}
                         </Stack.Row>
                       </Stack.Col>
                     </div>
@@ -556,13 +516,9 @@ const LayerUI = ({
           </div>
           <div className="exc-region-column-right">
             <div
-              className={clsx(
-                "exc-region exc-region-top-right zen-mode-transition",
-                {
-                  "transition-right": appState.zenModeEnabled,
-                  "exc-region-top-right--compact": isCompactStylesPanel,
-                },
-              )}
+              className={clsx("exc-region exc-region-top-right", {
+                "exc-region-top-right--compact": isCompactStylesPanel,
+              })}
             >
               <RegionCluster
                 area="top-right"
@@ -657,13 +613,7 @@ const LayerUI = ({
 
         <footer className="exc-region-bottom">
           <div className="exc-region exc-region-bottom-left">
-            {shouldRenderMinimap && (
-              <Minimap
-                className={clsx("zen-mode-transition", {
-                  "transition-bottom": appState.zenModeEnabled,
-                })}
-              />
-            )}
+            {shouldRenderMinimap && <Minimap />}
             <RegionCluster
               area="bottom-left"
               budget="band"
@@ -681,17 +631,8 @@ const LayerUI = ({
                                 actionManager={actionManager}
                                 zoomUIEnabled={zoomUIEnabled}
                                 minimapUIEnabled={minimapUIEnabled}
-                                zenModeEnabled={appState.zenModeEnabled}
                               />
                             )}
-                          {defaultUIEnabled && !appState.viewModeEnabled && (
-                            <UndoRedoActions
-                              renderAction={actionManager.renderAction}
-                              className={clsx("zen-mode-transition", {
-                                "transition-bottom": appState.zenModeEnabled,
-                              })}
-                            />
-                          )}
                         </Section>,
                       ),
                     ]
@@ -702,14 +643,7 @@ const LayerUI = ({
           <div className="exc-region-bottom-center">
             <tunnels.FooterCenterTunnel.Out />
           </div>
-          <div
-            className={clsx(
-              "exc-region exc-region-bottom-right zen-mode-transition",
-              {
-                "transition-right": appState.zenModeEnabled,
-              },
-            )}
-          >
+          <div className="exc-region exc-region-bottom-right">
             <RegionCluster
               area="bottom-right"
               budget="band"
@@ -776,15 +710,6 @@ const LayerUI = ({
               />
             )}
           </FloatingStatusStack>
-        )}
-
-        {/* pinned to the UI area rather than docked into a region, so that it
-            doesn't fade out with the bottom-right region in zen mode */}
-        {defaultUIEnabled && (
-          <ExitZenModeButton
-            actionManager={actionManager}
-            showExitZenModeBtn={showExitZenModeBtn}
-          />
         )}
       </div>
     );
@@ -863,6 +788,14 @@ const LayerUI = ({
       {appState.openDialog?.name === "findReplaceText" && (
         <TextFindReplaceDialog elementIds={appState.openDialog.elementIds} />
       )}
+      {appState.openDialog?.name === "insertTable" && <InsertTableDialog />}
+      {appState.openDialog?.name === "editTable" && (
+        <EditTableDialog
+          key={appState.openDialog.elementId}
+          elementId={appState.openDialog.elementId}
+          cellIndex={appState.openDialog.cellIndex}
+        />
+      )}
       {appState.openDialog?.name === "customizeToolbar" && (
         <ToolbarCustomizationDialog />
       )}
@@ -906,27 +839,20 @@ const LayerUI = ({
 
               if (selectedElements.length) {
                 const elementsMap = arrayToMap(elements);
-                // a note's visible text is its label, so stroke picks
-                // include bound labels
                 const targets = getSelectedElements(elements, appState, {
                   includeBoundTextElement: property === "strokeColor",
                 });
                 for (const element of targets) {
-                  mutateElement(
-                    element,
-                    elementsMap,
-                    getColorUpdate(element, property, color, elementsMap),
-                  );
+                  mutateElement(element, elementsMap, { [property]: color });
                   ShapeCache.delete(element);
                 }
                 app.scene.triggerUpdate();
               } else {
-                setAppState(
-                  getColorTargetAppStateUpdates(
-                    resolveColorTarget(appState, elements, property),
-                    color,
-                  ) as Pick<AppState, ColorDefaultKey>,
-                );
+                setAppState((state) => ({
+                  currentItemStrokeColor: state.currentItemStrokeColor,
+                  currentItemBackgroundColor: state.currentItemBackgroundColor,
+                  ...getColorTargetAppStateUpdates(property, color),
+                }));
               }
             }}
             onSelect={(color, event) => {

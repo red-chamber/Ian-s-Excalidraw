@@ -64,7 +64,7 @@ export const CanvasDirectoryPanel = ({
                 </button>
                 <button
                   type="button"
-                  disabled={directory.busy || !directory.openName}
+                  disabled={!directory.openName}
                   aria-keyshortcuts={isDarwin ? "Meta+S" : "Control+S"}
                   title={`${t("labels.saveDirectoryCanvas")} (${getShortcutKey(
                     "CtrlOrCmd+S",
@@ -97,6 +97,41 @@ export const CanvasDirectoryPanel = ({
             </>
           )}
           {directory.error && <p role="alert">{directory.error}</p>}
+          {directory.notice && <p role="status">{directory.notice}</p>}
+          {directory.recoveryFile && (
+            <details className="canvas-directory__recovery">
+              <summary>
+                {t("labels.canvasDirectoryRecovery")}
+                {!directory.canContinueDraft && ` · ${directory.recoveryFile}`}
+                {directory.drafts.length > 0 && ` (${directory.drafts.length})`}
+              </summary>
+              <button
+                disabled={directory.busy}
+                onClick={() => directory.saveRecoveryCopy()}
+              >
+                {t("labels.canvasDirectoryCopyPrevious")}
+              </button>
+              {directory.drafts.map((draft) => (
+                <div key={`${draft.id}.${draft.revision}`}>
+                  <p>{new Date(draft.updated).toLocaleString()}</p>
+                  <div className="canvas-directory__actions">
+                    <button
+                      disabled={directory.busy || !directory.canContinueDraft}
+                      onClick={() => directory.recoverDraft(draft)}
+                    >
+                      {t("labels.canvasDirectoryContinueDraft")}
+                    </button>
+                    <button
+                      disabled={directory.busy}
+                      onClick={() => directory.saveRecoveryCopy(draft)}
+                    >
+                      {t("labels.canvasDirectoryCopyDraft")}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </details>
+          )}
           {directory.addedColors.length > 0 && (
             <div className="canvas-directory__notice" role="status">
               <p>{t("labels.canvasDirectoryAddedColors")}</p>

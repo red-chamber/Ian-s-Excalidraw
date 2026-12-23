@@ -49,7 +49,7 @@
 
     &__list {
       min-block-size: 3rem;
-      flex: 1 1 auto;
+      flex: 1 1 0;
       overflow: auto;
       padding: 0.5rem 0.75rem;
       font-family: monospace;
@@ -88,12 +88,54 @@
       }
     }
 
+    &__resize {
+      touch-action: none;
+      user-select: none;
+      display: grid;
+      place-items: center;
+
+      &::after {
+        content: "";
+        border-radius: 1rem;
+        background: var(--default-border-color);
+      }
+
+      &:hover::after,
+      &:focus-visible::after {
+        background: var(--color-primary);
+      }
+
+      &--x {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: 0;
+        inline-size: 0.45rem;
+        z-index: 1;
+        cursor: ew-resize;
+
+        &::after {
+          inline-size: 2px;
+          block-size: 2.5rem;
+        }
+      }
+
+      &--y {
+        flex: 0 0 0.75rem;
+        cursor: ns-resize;
+        border-top: 1px solid var(--default-border-color);
+
+        &::after {
+          inline-size: 2.5rem;
+          block-size: 2px;
+        }
+      }
+    }
+
     &__properties {
       flex: 0 1 auto;
-      max-block-size: 50%;
+      min-block-size: min(7rem, 25%);
       overflow: auto;
-      padding: 0.5rem 0.75rem;
-      border-top: 1px solid var(--default-border-color);
+      padding: 0.35rem 0.75rem 0.75rem;
 
       .context-menu-properties {
         max-width: none;

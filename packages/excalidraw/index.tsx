@@ -82,6 +82,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     onMount,
     onUnmount,
     onInitialize,
+    onBeforeSceneReplace,
     isCollaborating = false,
     onPointerUpdate,
     renderTopLeftUI,
@@ -91,7 +92,6 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     interaction,
     ui,
     activeTool,
-    zenModeEnabled,
     gridModeEnabled,
     libraryReturnUrl,
     theme,
@@ -112,8 +112,6 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     userToFollow,
     onDuplicate,
     children,
-    validateEmbeddable,
-    renderEmbeddable,
     aiEnabled,
     showDeprecatedFonts,
     fontProviders,
@@ -228,6 +226,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
           onMount={onMount}
           onUnmount={onUnmount}
           onInitialize={onInitialize}
+          onBeforeSceneReplace={onBeforeSceneReplace}
           isCollaborating={isCollaborating}
           onPointerUpdate={onPointerUpdate}
           renderTopLeftUI={renderTopLeftUI}
@@ -237,7 +236,6 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
           interaction={interaction}
           ui={ui}
           activeTool={activeTool}
-          zenModeEnabled={zenModeEnabled}
           gridModeEnabled={gridModeEnabled}
           libraryReturnUrl={libraryReturnUrl}
           theme={theme}
@@ -258,8 +256,6 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
           onUserFollow={onUserFollow}
           userToFollow={userToFollow}
           onDuplicate={onDuplicate}
-          validateEmbeddable={validateEmbeddable}
-          renderEmbeddable={renderEmbeddable}
           aiEnabled={aiEnabled !== false}
           showDeprecatedFonts={showDeprecatedFonts}
           fontProviders={fontProviders}
@@ -319,7 +315,7 @@ const areEqual = (prevProps: ExcalidrawProps, nextProps: ExcalidrawProps) => {
   } = nextProps;
 
   // compare `activeTool` semantically so that hosts inlining the object
-  // (`activeTool={{ type: "laser" }}`) don't bust the memo every render
+  // (`activeTool={{ type: "custom", customType: "example" }}`) don't bust the memo every render
   const isActiveToolSame =
     prevActiveTool === nextActiveTool ||
     (prevActiveTool?.type === nextActiveTool?.type &&
@@ -347,8 +343,6 @@ const areEqual = (prevProps: ExcalidrawProps, nextProps: ExcalidrawProps) => {
         !!nextInteraction.enabled?.navigation &&
       !!prevInteraction.enabled?.browserZoom ===
         !!nextInteraction.enabled?.browserZoom &&
-      !!prevInteraction.enabled?.tools?.laser ===
-        !!nextInteraction.enabled?.tools?.laser &&
       !!prevInteraction.enabled?.tools?.custom ===
         !!nextInteraction.enabled?.tools?.custom);
 
@@ -468,7 +462,6 @@ export {
   THEME,
   MIME_TYPES,
   ROUNDNESS,
-  DEFAULT_LASER_COLOR,
   UserIdleState,
   normalizeLink,
   sceneCoordsToViewportCoords,

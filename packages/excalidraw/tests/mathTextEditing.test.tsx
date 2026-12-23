@@ -121,3 +121,45 @@ it("edits a native text element in place and exports formula glyphs as SVG paths
     ["态", expect.stringContaining("884px serif")],
   ]);
 });
+
+it("expands typed mk and puts the caret between the dollars in both text editors", async () => {
+  await render(<Excalidraw />);
+  UI.clickTool("text");
+  new Pointer("mouse").clickAt(120, 140);
+  const textarea = await getTextEditor();
+  updateTextEditor(textarea, "m");
+  textarea.setSelectionRange(1, 1);
+  const beforeInput = new window.InputEvent("beforeinput", {
+    inputType: "insertText",
+    data: "k",
+    bubbles: true,
+    cancelable: true,
+  });
+  expect(fireEvent(textarea, beforeInput)).toBe(false);
+  expect(textarea).toHaveValue(" $$ ");
+  expect(textarea.selectionStart).toBe(2);
+  expect(textarea.selectionEnd).toBe(2);
+
+  const heading = "# Heading m";
+  updateTextEditor(textarea, heading);
+  const editor = await screen.findByRole("textbox", {
+    name: "Text with LaTeX formulas",
+  });
+  const view = EditorView.findFromDOM(
+    editor.closest<HTMLElement>(".cm-editor")!,
+  )!;
+  const offset = heading.length;
+  act(() => {
+    const handled = view.state
+      .facet(EditorView.inputHandler)
+      .some((handle) =>
+        handle(view, offset, offset, "k", () =>
+          view.state.update({ changes: { from: offset, insert: "k" } }),
+        ),
+      );
+    expect(handled).toBe(true);
+  });
+  expect(view.state.doc.toString()).toBe("# Heading  $$ ");
+  expect(view.state.selection.main.anchor).toBe(offset + 1);
+  expect(view.state.selection.main.empty).toBe(true);
+});

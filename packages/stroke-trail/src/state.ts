@@ -10,7 +10,7 @@ export type SizeMappingDetails = {
   totalLength: number;
 };
 
-export type LaserPointerOptions = {
+export type StrokeTrailOptions = {
   /** @default 2 */
   size: number;
 
@@ -23,8 +23,8 @@ export type LaserPointerOptions = {
   sizeMapping: (details: SizeMappingDetails) => number;
 };
 
-export class LaserPointer {
-  static defaults: LaserPointerOptions = {
+export class StrokeTrail {
+  static defaults: StrokeTrailOptions = {
     size: 2,
     streamline: 0.45,
     simplify: 0.1,
@@ -40,9 +40,9 @@ export class LaserPointer {
     maxTailLength: 50,
   };
 
-  options: LaserPointerOptions;
-  constructor(options: Partial<LaserPointerOptions>) {
-    this.options = Object.assign({}, LaserPointer.defaults, options);
+  options: StrokeTrailOptions;
+  constructor(options: Partial<StrokeTrailOptions>) {
+    this.options = Object.assign({}, StrokeTrail.defaults, options);
   }
 
   originalPoints: Point[] = [];
@@ -80,7 +80,7 @@ export class LaserPointer {
 
     this.tailPoints.push(point);
 
-    if (m.runLength(this.tailPoints) > LaserPointer.constants.maxTailLength) {
+    if (m.runLength(this.tailPoints) > StrokeTrail.constants.maxTailLength) {
       this.stabilizeTail();
     }
   }
@@ -250,9 +250,9 @@ export class LaserPointer {
 
       const cAngle = m.normAngle(m.angle(c, p, n));
       const D_ANGLE =
-        (LaserPointer.constants.cornerDetectionMaxAngle / 180) *
+        (StrokeTrail.constants.cornerDetectionMaxAngle / 180) *
         Math.PI *
-        LaserPointer.constants.cornerDetectionVariance(speed);
+        StrokeTrail.constants.cornerDetectionVariance(speed);
 
       if (Math.abs(cAngle) < D_ANGLE) {
         const tAngle = Math.abs(m.normAngle(Math.PI - cAngle)); // turn angle

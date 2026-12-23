@@ -2,13 +2,6 @@
 
 .excalidraw {
   .App-toolbar {
-    &.zen-mode {
-      .ToolIcon__keybinding,
-      .HintViewer {
-        display: none;
-      }
-    }
-
     &--compact {
       .ToolIcon__keybinding {
         display: none;

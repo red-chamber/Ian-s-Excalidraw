@@ -2,7 +2,6 @@ import { t } from "../i18n";
 import {
   CUSTOMIZABLE_TOOLBAR_TOOLS,
   getDefaultMoreTools,
-  getPrimarySelectionTool,
   isToolbarToolAvailable,
 } from "../toolbarPreferences";
 
@@ -23,10 +22,7 @@ export const ToolbarCustomizationDialog = () => {
   const setAppState = useExcalidrawSetAppState();
   const mode = useStylesPanelMode();
   const close = () => setAppState({ openDialog: null });
-  const defaultMoreTools = getDefaultMoreTools(
-    mode,
-    getPrimarySelectionTool(appState),
-  );
+  const defaultMoreTools = getDefaultMoreTools(mode);
   const tools = CUSTOMIZABLE_TOOLBAR_TOOLS.filter((type) =>
     isToolbarToolAvailable(app, type),
   );

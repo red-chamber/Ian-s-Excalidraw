@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { rough } from "@excalidraw/sloppy";
 import { nanoid } from "nanoid";
 
-import { clamp, pointFrom, pointDistance } from "@excalidraw/math";
+import { pointFrom, pointDistance } from "@excalidraw/math";
 
 import {
   CANVAS_SEARCH_TAB,
@@ -17,6 +17,7 @@ import {
   isArrowKey,
   KEYS,
   CURSOR_TYPE,
+  DEFAULT_ELEMENT_PROPS,
   DEFAULT_SIDEBAR,
   DEFAULT_STROKE_STREAMLINE,
   DEFAULT_STROKE_STREAMLINE_PRECISE,
@@ -35,17 +36,13 @@ import {
   SCROLL_TIMEOUT,
   TAP_TWICE_TIMEOUT,
   THEME,
-  YOUTUBE_STATES,
   POINTER_EVENTS,
   TOOL_TYPE,
   DEFAULT_COLLISION_THRESHOLD,
   ARROW_TYPE,
   DEFAULT_REDUCED_GLOBAL_ALPHA,
-  DEFAULT_STICKY_NOTE_SIZE,
-  ZEN_MODE_TRANSITION_DURATION,
   isLocalLink,
   normalizeLink,
-  toValidURL,
   getGridPoint,
   debounce,
   distance,
@@ -108,9 +105,7 @@ import {
   newFrameElement,
   snapExistingElbowBindingsToEdges,
   newFreeDrawElement,
-  newEmbeddableElement,
   newMagicFrameElement,
-  newStickyNoteElement,
   newIframeElement,
   newArrowElement,
   newElement,
@@ -125,20 +120,17 @@ import {
   isBoundToContainer,
   isFrameLikeElement,
   isImageElement,
-  isEmbeddableElement,
   isInitializedImageElement,
   isLinearElement,
   isLinearElementType,
   isUsingAdaptiveRadius,
   isIframeElement,
-  isIframeLikeElement,
   isMagicFrameElement,
   isTextBindableContainer,
   isElbowArrow,
   isEllipseArcElement,
   isBindableElement,
   isTextElement,
-  isStickyNoteElement,
   getNormalizedDimensions,
   isElementCompletelyInViewport,
   isElementInViewport,
@@ -146,8 +138,6 @@ import {
   getCornerRadius,
   isPathALoop,
   createSrcDoc,
-  embeddableURLValidator,
-  getEmbedLink,
   getInitializedImageElements,
   normalizeSVG,
   updateImageCache as _updateImageCache,
@@ -156,9 +146,12 @@ import {
   getShapeTextGeometry,
   mergeLegacyShapeFills,
   isShapeTextContainer,
+  isTableDimension,
+  isTableElement,
+  getTableCellIndex,
+  TABLE_DEFAULT_CELL_WIDTH,
+  TABLE_DEFAULT_CELL_HEIGHT,
   getContainerCenter,
-  getColorUpdate,
-  getStickyNoteMinSize,
   isValidTextContainer,
   hasBoundingBox,
   getFrameChildrenInsertionIndex,
@@ -239,10 +232,7 @@ import type {
   ExcalidrawTextContainer,
   ExcalidrawFrameLikeElement,
   ExcalidrawMagicFrameElement,
-  ExcalidrawIframeLikeElement,
-  IframeData,
   ExcalidrawIframeElement,
-  ExcalidrawEmbeddableElement,
   Ordered,
   MagicGenerationData,
   ExcalidrawArrowElement,
@@ -258,7 +248,7 @@ import type {
   TransformHandleDirection,
 } from "@excalidraw/element";
 
-import type { Mutable, ValueOf } from "@excalidraw/common/utility-types";
+import type { Mutable } from "@excalidraw/common/utility-types";
 
 import type { RoughCanvas } from "@excalidraw/sloppy";
 
@@ -346,17 +336,13 @@ import {
   getViewportForZoomWithScrollConstraints,
 } from "../viewport";
 import { ElementCanvasButtons } from "../components/ElementCanvasButtons";
-import { LaserTrails } from "../laserTrails";
 import { withBatchedUpdates, withBatchedUpdatesThrottled } from "../reactUtils";
 import { isOverScrollBars } from "../scene/scrollbars";
 import { LassoTrail } from "../lasso";
 import { EraserTrail } from "../eraser";
 import { getShortcutKey } from "../shortcut";
 
-import {
-  getColorTargetAppStateUpdates,
-  resolveColorTarget,
-} from "../actions/colorTargets";
+import { getColorTargetAppStateUpdates } from "../actions/colorTargets";
 
 import { updateActiveTool, isSelectionLikeTool } from "../appState";
 
@@ -371,17 +357,18 @@ import { AppArrowText } from "./App.arrowText";
 import { AppClipboard } from "./App.clipboard";
 import { AppText } from "./App.text";
 import { AppTextTool } from "./App.textTool";
-import { AppBucketFill } from "./App.bucketFill";
-import { AppToolDrag, TOOL_DRAG_PREVIEW_OPACITY } from "./App.toolDrag";
 import { AppCursor } from "./App.cursor";
 import { AppEllipseArc } from "./App.ellipseArc";
-import { AppDrawShape } from "./App.drawshape";
 import { AppContextMenu } from "./App.contextMenu";
 import { AppDuplicate } from "./App.duplicate";
 import { AppFlowchart } from "./App.flowchart";
 import { AppFonts } from "./App.fonts";
 import { AppModifiers } from "./App.modifiers";
 import { AppPan } from "./App.pan";
+import {
+  ELEMENT_SELECTION_SIDEBAR,
+  getElementSelectionSidebarWidth,
+} from "../elementSelectionMode";
 import { AppViewport, RIGHT_SIDEBAR_WIDTH } from "./App.viewport";
 import { AppWheel } from "./App.wheel";
 import {
@@ -401,7 +388,7 @@ import { SVGLayer } from "./SVGLayer";
 import Spinner from "./Spinner";
 import { searchItemInFocusAtom } from "./SearchMenu";
 import { isSidebarDockedAtom } from "./Sidebar/Sidebar";
-import { hideTooltip } from "./Tooltip";
+
 import { StaticCanvas, InteractiveCanvas } from "./canvases";
 import NewElementCanvas from "./canvases/NewElementCanvas";
 import { isPointHittingLink } from "./hyperlink/helpers";
@@ -458,7 +445,6 @@ import type {
   ToolType,
   OnUserFollowedPayload,
   UnsubscribeCallback,
-  EmbedsValidationStatus,
   ElementsPendingErasure,
   ExcalidrawImperativeAPIEventMap,
   GenerateDiagramToCode,
@@ -483,21 +469,6 @@ let firstTapPosition: { x: number; y: number } | null = null;
 let isDraggingScrollBar: boolean = false;
 let currentScrollBars: ScrollBars = { horizontal: null, vertical: null };
 
-/**
- * Map of youtube embed video states
- */
-const YOUTUBE_VIDEO_STATES = new Map<
-  ExcalidrawElement["id"],
-  ValueOf<typeof YOUTUBE_STATES>
->();
-
-/**
- * Google Drive embeds already reloaded with autoplay
- */
-const GOOGLE_DRIVE_AUTOPLAYED = new WeakSet<HTMLIFrameElement>();
-
-const MAX_EMBEDDABLE_VIEWPORT_SCALE = 4;
-
 const gesture: Gesture = {
   pointers: new Map(),
   lastCenter: null,
@@ -518,7 +489,6 @@ class App extends React.Component<AppProps, AppState> {
   );
 
   private excalidrawContainerRef = React.createRef<HTMLDivElement>();
-  private zenModeTransitionTimer = 0;
 
   public get ownerDocument(): Document {
     return (
@@ -566,16 +536,9 @@ class App extends React.Component<AppProps, AppState> {
   public files: BinaryFiles = {};
   public imageCache: AppClassProperties["imageCache"] = new Map();
   private iFrameRefs = new Map<ExcalidrawElement["id"], HTMLIFrameElement>();
-  /**
-   * Indicates whether the embeddable's url has been validated for rendering.
-   * If value not set, indicates that the validation is pending.
-   * Initially or on url change the flag is not reset so that we can guarantee
-   * the validation came from a trusted source (the editor).
-   **/
-  private embedsValidationStatus: EmbedsValidationStatus = new Map();
   /** embeds that have been inserted to DOM (as a perf optim, we don't want to
    * insert to DOM before user initially scrolls to them) */
-  private initializedEmbeds = new Set<ExcalidrawIframeLikeElement["id"]>();
+  private initializedEmbeds = new Set<ExcalidrawIframeElement["id"]>();
 
   private elementsPendingErasure: ElementsPendingErasure = new Set();
 
@@ -597,11 +560,9 @@ class App extends React.Component<AppProps, AppState> {
 
   public onStateChange: OnStateChange = this.appStateObserver.onStateChange;
 
-  public bucketFill: AppBucketFill = new AppBucketFill(this);
   public duplicate: AppDuplicate = new AppDuplicate(this, {
     getPointerCount: () => gesture.pointers.size,
   });
-  public toolDrag: AppToolDrag = new AppToolDrag(this);
   public flowchart: AppFlowchart = new AppFlowchart(this);
   public cursor: AppCursor = new AppCursor(this);
   public ellipseArc: AppEllipseArc = new AppEllipseArc(this);
@@ -637,7 +598,6 @@ class App extends React.Component<AppProps, AppState> {
   lastPointerDownEvent: React.PointerEvent<HTMLElement> | null = null;
   /**
    * the handle of the resize in progress while `state.isResizing` — for UI
-   * that words itself by handle (a sticky note's corners resize
    * proportionally, its edges freely); not app state, so it costs no
    * re-render of its own
    */
@@ -654,8 +614,6 @@ class App extends React.Component<AppProps, AppState> {
   lastPointerMoveCoords: { x: number; y: number } | null = null;
   private lastCompletedCanvasClicks: { x: number; y: number }[] = [];
 
-  drawShape = new AppDrawShape(this);
-  laserTrails = new LaserTrails(this);
   eraserTrail = new EraserTrail(this);
   lassoTrail = new LassoTrail(this);
   cursorHints = new CursorHints(this);
@@ -767,7 +725,6 @@ class App extends React.Component<AppProps, AppState> {
     const defaultAppState = getDefaultAppState(this.ownerWindow);
     const {
       viewModeEnabled = false,
-      zenModeEnabled = false,
       gridModeEnabled = false,
       objectsSnapModeEnabled = false,
       theme = defaultAppState.theme,
@@ -796,7 +753,6 @@ class App extends React.Component<AppProps, AppState> {
         : null,
       ...(props.UIOptions.libraryColorsOnly && {
         currentItemStrokeColor: LIBRARY_BLACK,
-        currentItemStickynoteStrokeColor: LIBRARY_BLACK,
       }),
       currentItemFontFamily:
         props.UIOptions.textFontFamily ?? defaultAppState.currentItemFontFamily,
@@ -813,7 +769,6 @@ class App extends React.Component<AppProps, AppState> {
         ? viewModeEnabled
         : true,
       activeTool: forcedActiveTool ?? defaultAppState.activeTool,
-      zenModeEnabled,
       objectsSnapModeEnabled,
       gridModeEnabled: gridModeEnabled ?? defaultAppState.gridModeEnabled,
       name,
@@ -922,7 +877,7 @@ class App extends React.Component<AppProps, AppState> {
   }
 
   /**
-   * Whether embeddable & iframe elements are interactive (hover & click to
+   * Whether generated iframe elements are interactive (hover & click to
    * activate, view-mode style). True when fully interactive, or when
    * allowed via `interaction.enabled.embeds` / `.interactiveContent`.
    */
@@ -985,9 +940,6 @@ class App extends React.Component<AppProps, AppState> {
       typeof props.interaction === "object" && props.interaction !== null
         ? props.interaction.enabled?.tools
         : undefined;
-    if (tool === "laser") {
-      return tools?.laser === true;
-    }
     if (tool === "custom") {
       return tools?.custom === true;
     }
@@ -1007,7 +959,7 @@ class App extends React.Component<AppProps, AppState> {
 
   /**
    * Whether the active tool captures the primary pointer instead of the
-   * view-mode drag-to-pan — the laser and host-implemented custom tools do;
+   * view-mode drag-to-pan. Host-implemented custom tools do;
    * while non-interactive, any tool allowed via
    * `interaction.enabled.tools` does. (Editing tools capture the pointer
    * trivially since view mode implies they're not active; this predicate only
@@ -1016,13 +968,9 @@ class App extends React.Component<AppProps, AppState> {
   public isActiveToolPointerCapturing(): boolean {
     if (!this.isInteractionEnabled()) {
       // an active tool that isn't allowed via `interaction.enabled.tools`
-      // is inert — including the laser
       return this.isToolSupported(this.state.activeTool.type);
     }
-    return (
-      this.state.activeTool.type === "laser" ||
-      this.state.activeTool.type === "custom"
-    );
+    return this.state.activeTool.type === "custom";
   }
 
   /**
@@ -1059,69 +1007,6 @@ class App extends React.Component<AppProps, AppState> {
     const result = editorJotaiStore.set(atom, ...args);
     this.triggerRender();
     return result;
-  };
-
-  private onWindowMessage = (event: MessageEvent) => {
-    if (
-      event.origin !== "https://player.vimeo.com" &&
-      event.origin !== "https://www.youtube.com"
-    ) {
-      return;
-    }
-
-    let data = null;
-    try {
-      data = JSON.parse(event.data);
-    } catch {}
-    if (!data) {
-      return;
-    }
-
-    switch (event.origin) {
-      case "https://player.vimeo.com":
-        //Allowing for multiple instances of Excalidraw running in the window
-        if (data.method === "paused") {
-          let source: Window | null = null;
-          const iframes = this.ownerDocument.body.querySelectorAll(
-            "iframe.excalidraw__embeddable",
-          );
-          if (!iframes) {
-            break;
-          }
-          for (const iframe of iframes as NodeListOf<HTMLIFrameElement>) {
-            if (iframe.contentWindow === event.source) {
-              source = iframe.contentWindow;
-            }
-          }
-          source?.postMessage(
-            JSON.stringify({
-              method: data.value ? "play" : "pause",
-              value: true,
-            }),
-            "*",
-          );
-        }
-        break;
-      case "https://www.youtube.com":
-        if (
-          data.event === "infoDelivery" &&
-          data.info &&
-          data.id &&
-          typeof data.info.playerState === "number"
-        ) {
-          const id = data.id;
-          const playerState = data.info.playerState as number;
-          if (
-            (Object.values(YOUTUBE_STATES) as number[]).includes(playerState)
-          ) {
-            YOUTUBE_VIDEO_STATES.set(
-              id,
-              playerState as ValueOf<typeof YOUTUBE_STATES>,
-            );
-          }
-        }
-        break;
-    }
   };
 
   private handleSkipBindMode() {
@@ -1440,8 +1325,8 @@ class App extends React.Component<AppProps, AppState> {
     this.previousHoveredBindableElement = hoveredElement;
   }
 
-  private cacheEmbeddableRef(
-    element: ExcalidrawIframeLikeElement,
+  private cacheIframeRef(
+    element: ExcalidrawIframeElement,
     ref: HTMLIFrameElement | null,
   ) {
     if (ref) {
@@ -1460,7 +1345,7 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private getHTMLIFrameElement(
-    element: ExcalidrawIframeLikeElement,
+    element: ExcalidrawIframeElement,
   ): HTMLIFrameElement | undefined {
     return this.iFrameRefs.get(element.id);
   }
@@ -1490,11 +1375,10 @@ class App extends React.Component<AppProps, AppState> {
   }): boolean => {
     if (
       hitElement &&
-      isIframeLikeElement(hitElement) &&
+      isIframeElement(hitElement) &&
       this.isIframeLikeInteractive(hitElement) &&
       (this.state.viewModeEnabled ||
-        this.state.activeTool.type === "laser" ||
-        this.isIframeLikeElementCenter(
+        this.isIframeElementCenter(
           hitElement,
           moveEvent,
           scenePointer.x,
@@ -1503,11 +1387,11 @@ class App extends React.Component<AppProps, AppState> {
     ) {
       this.cursor.set(CURSOR_TYPE.POINTER);
       this.setState({
-        activeEmbeddable: { element: hitElement, state: "hover" },
+        activeIframe: { element: hitElement, state: "hover" },
       });
       return true;
-    } else if (this.state.activeEmbeddable?.state === "hover") {
-      this.setState({ activeEmbeddable: null });
+    } else if (this.state.activeIframe?.state === "hover") {
+      this.setState({ activeIframe: null });
     }
     return false;
   };
@@ -1522,7 +1406,7 @@ class App extends React.Component<AppProps, AppState> {
       // panning
       this.pan.isSpaceHeld() ||
       // wrong tool
-      !oneOf(this.state.activeTool.type, ["laser", "selection", "lasso"])
+      !oneOf(this.state.activeTool.type, ["selection", "lasso"])
     ) {
       return false;
     }
@@ -1565,11 +1449,10 @@ class App extends React.Component<AppProps, AppState> {
       this.lastPointerUpEvent.timeStamp - this.lastPointerDownEvent.timeStamp <=
         300 &&
       gesture.pointers.size < 2 &&
-      isIframeLikeElement(hitElement) &&
+      isIframeElement(hitElement) &&
       this.isIframeLikeInteractive(hitElement) &&
       (this.state.viewModeEnabled ||
-        this.state.activeTool.type === "laser" ||
-        this.isIframeLikeElementCenter(
+        this.isIframeElementCenter(
           hitElement,
           this.lastPointerUpEvent,
           viewportClickEnd_scenePoint[0],
@@ -1583,100 +1466,21 @@ class App extends React.Component<AppProps, AppState> {
     const iframeLikeElement = hitElement;
 
     if (
-      this.state.activeEmbeddable?.element === iframeLikeElement &&
-      this.state.activeEmbeddable?.state === "active"
+      this.state.activeIframe?.element === iframeLikeElement &&
+      this.state.activeIframe?.state === "active"
     ) {
       return true;
     }
 
-    // The delay serves two purposes
-    // 1. To prevent first click propagating to iframe on mobile,
-    //    else the click will immediately start and stop the video
-    // 2. If the user double clicks the frame center to activate it
-    //    without the delay youtube will immediately open the video
-    //    in fullscreen mode
+    // Let the activating gesture finish before the iframe receives input.
     setTimeout(() => {
       this.setState({
-        activeEmbeddable: { element: iframeLikeElement, state: "active" },
+        activeIframe: { element: iframeLikeElement, state: "active" },
         selectedElementIds: { [iframeLikeElement.id]: true },
         newElement: null,
         selectionElement: null,
       });
     }, 100);
-
-    if (isIframeElement(iframeLikeElement)) {
-      return true;
-    }
-
-    const iframe = this.getHTMLIFrameElement(iframeLikeElement);
-
-    if (!iframe?.contentWindow) {
-      return true;
-    }
-
-    if (iframe.src.includes("youtube")) {
-      const state = YOUTUBE_VIDEO_STATES.get(iframeLikeElement.id);
-      if (!state) {
-        YOUTUBE_VIDEO_STATES.set(
-          iframeLikeElement.id,
-          YOUTUBE_STATES.UNSTARTED,
-        );
-        iframe.contentWindow.postMessage(
-          JSON.stringify({
-            event: "listening",
-            id: iframeLikeElement.id,
-          }),
-          "*",
-        );
-      }
-      switch (state) {
-        case YOUTUBE_STATES.PLAYING:
-        case YOUTUBE_STATES.BUFFERING:
-          iframe.contentWindow?.postMessage(
-            JSON.stringify({
-              event: "command",
-              func: "pauseVideo",
-              args: "",
-            }),
-            "*",
-          );
-          break;
-        default:
-          iframe.contentWindow?.postMessage(
-            JSON.stringify({
-              event: "command",
-              func: "playVideo",
-              args: "",
-            }),
-            "*",
-          );
-      }
-    }
-
-    if (iframe.src.includes("player.vimeo.com")) {
-      iframe.contentWindow.postMessage(
-        JSON.stringify({
-          method: "paused", //video play/pause in onWindowMessage handler
-        }),
-        "*",
-      );
-    }
-
-    // Drive's player has no postMessage API, but its preview page honors
-    // `autoplay=1`, so reload the embed with it on first activation.
-    // `location.replace` keeps the reload out of the session history and
-    // leaves `src` alone, so a remounted iframe doesn't autoplay.
-    if (
-      iframe.src.startsWith("https://drive.google.com/file/d/") &&
-      // we can't update unconditionally, since
-      // change src reloads the iframe
-      !GOOGLE_DRIVE_AUTOPLAYED.has(iframe)
-    ) {
-      GOOGLE_DRIVE_AUTOPLAYED.add(iframe);
-      const url = new URL(iframe.src);
-      url.searchParams.set("autoplay", "1");
-      iframe.contentWindow.location.replace(url.toString());
-    }
 
     return true;
   }
@@ -1696,8 +1500,8 @@ class App extends React.Component<AppProps, AppState> {
     );
   };
 
-  private isIframeLikeElementCenter(
-    el: ExcalidrawIframeLikeElement | null,
+  private isIframeElementCenter(
+    el: ExcalidrawIframeElement | null,
     event: React.PointerEvent<HTMLElement> | PointerEvent,
     sceneX: number,
     sceneY: number,
@@ -1708,9 +1512,9 @@ class App extends React.Component<AppProps, AppState> {
       !event.shiftKey &&
       !event.metaKey &&
       !event.ctrlKey &&
-      (this.state.activeEmbeddable?.element !== el ||
-        this.state.activeEmbeddable?.state === "hover" ||
-        !this.state.activeEmbeddable) &&
+      (this.state.activeIframe?.element !== el ||
+        this.state.activeIframe?.state === "hover" ||
+        !this.state.activeIframe) &&
       sceneX >= el.x + el.width / 3 &&
       sceneX <= el.x + (2 * el.width) / 3 &&
       sceneY >= el.y + el.height / 3 &&
@@ -1718,66 +1522,27 @@ class App extends React.Component<AppProps, AppState> {
     );
   }
 
-  private updateEmbedValidationStatus = (
-    element: ExcalidrawEmbeddableElement,
-    status: boolean,
-  ) => {
-    this.embedsValidationStatus.set(element.id, status);
-    ShapeCache.delete(element);
-  };
-
-  private updateEmbeddables = () => {
-    const iframeLikes = new Set<ExcalidrawIframeLikeElement["id"]>();
-
-    let updated = false;
-    this.scene.getNonDeletedElements().filter((element) => {
-      if (isEmbeddableElement(element)) {
-        iframeLikes.add(element.id);
-        if (!this.embedsValidationStatus.has(element.id)) {
-          updated = true;
-
-          const validated = embeddableURLValidator(
-            element.link,
-            this.props.validateEmbeddable,
-          );
-
-          this.updateEmbedValidationStatus(element, validated);
-        }
-      } else if (isIframeElement(element)) {
-        iframeLikes.add(element.id);
-      }
-      return false;
-    });
-
-    if (updated) {
-      this.scene.triggerUpdate();
-    }
-
-    // GC
-    this.iFrameRefs.forEach((ref, id) => {
-      if (!iframeLikes.has(id)) {
+  private pruneIframeRefs() {
+    for (const id of this.iFrameRefs.keys()) {
+      if (!isIframeElement(this.scene.getNonDeletedElement(id))) {
         this.iFrameRefs.delete(id);
+        this.initializedEmbeds.delete(id);
       }
-    });
-  };
+    }
+  }
 
-  private renderEmbeddables() {
+  private renderGeneratedIframes() {
     const scale = this.state.zoom.value;
     const normalizedWidth = this.state.width;
     const normalizedHeight = this.state.height;
 
-    const embeddableElements = this.scene
+    const iframeElements = this.scene
       .getNonDeletedElements()
-      .filter(
-        (el): el is Ordered<NonDeleted<ExcalidrawIframeLikeElement>> =>
-          (isEmbeddableElement(el) &&
-            this.embedsValidationStatus.get(el.id) === true) ||
-          isIframeElement(el),
-      );
+      .filter(isIframeElement);
 
     return (
       <>
-        {embeddableElements.map((el) => {
+        {iframeElements.map((el) => {
           const renderState = this.getElementRenderState(el);
           const { x, y } = sceneCoordsToViewportCoords(
             { sceneX: el.x, sceneY: el.y },
@@ -1802,34 +1567,21 @@ class App extends React.Component<AppProps, AppState> {
             return null;
           }
 
-          let src: IframeData | null;
+          let srcDoc: string;
           let isPendingGeneration = false;
 
-          if (isIframeElement(el)) {
-            src = null;
+          const data: MagicGenerationData = (el.customData?.generationData ??
+            this.magicGenerations.get(el.id)) || {
+            status: "error",
+            message: "No generation data",
+            code: "ERR_NO_GENERATION_DATA",
+          };
 
-            const data: MagicGenerationData = (el.customData?.generationData ??
-              this.magicGenerations.get(el.id)) || {
-              status: "error",
-              message: "No generation data",
-              code: "ERR_NO_GENERATION_DATA",
-            };
-
-            if (data.status === "done") {
-              const html = data.html;
-              src = {
-                intrinsicSize: { w: el.width, h: el.height },
-                type: "document",
-                srcdoc: () => {
-                  return html;
-                },
-              } as const;
-            } else if (data.status === "pending") {
-              src = {
-                intrinsicSize: { w: el.width, h: el.height },
-                type: "document",
-                srcdoc: () => {
-                  return createSrcDoc(`
+          if (data.status === "done") {
+            const html = data.html;
+            srcDoc = html;
+          } else if (data.status === "pending") {
+            srcDoc = createSrcDoc(`
                     <style>
                       html, body {
                         width: 100%;
@@ -1871,21 +1623,15 @@ class App extends React.Component<AppProps, AppState> {
                       window.addEventListener("message", onPartialMessage);
                     </script>
                   `);
-                },
-              } as const;
-              isPendingGeneration = true;
+            isPendingGeneration = true;
+          } else {
+            let message: string;
+            if (data.code === "ERR_GENERATION_INTERRUPTED") {
+              message = "Generation was interrupted...";
             } else {
-              let message: string;
-              if (data.code === "ERR_GENERATION_INTERRUPTED") {
-                message = "Generation was interrupted...";
-              } else {
-                message = data.message || "Generation failed";
-              }
-              src = {
-                intrinsicSize: { w: el.width, h: el.height },
-                type: "document",
-                srcdoc: () => {
-                  return createSrcDoc(`
+              message = data.message || "Generation failed";
+            }
+            srcDoc = createSrcDoc(`
                     <style>
                     html, body {
                       height: 100%;
@@ -1905,36 +1651,19 @@ class App extends React.Component<AppProps, AppState> {
                     <h1>Error!</h1>
                     <h3>${message}</h3>
                   `);
-                },
-              } as const;
-            }
-          } else {
-            src = getEmbedLink(toValidURL(el.link || ""));
           }
 
           const isActive =
-            this.state.activeEmbeddable?.element === el &&
-            this.state.activeEmbeddable?.state === "active";
+            this.state.activeIframe?.element === el &&
+            this.state.activeIframe?.state === "active";
           const isHovered =
-            this.state.activeEmbeddable?.element === el &&
-            this.state.activeEmbeddable?.state === "hover";
-
-          // scale video embeds based on zoom (capped) so that smaller embeds
-          // on canvas when zoomed are still of legible quality
-          // (note: for some embed types like gdrive, the quality is poor when
-          // scaling mid playback and works only when you initially start the
-          // playback at the higher zoom level)
-          const shouldScaleEmbeddableViewport = src?.type === "video";
-          const embeddableViewportScale = clamp(
-            shouldScaleEmbeddableViewport ? scale : 1,
-            0.75,
-            MAX_EMBEDDABLE_VIEWPORT_SCALE,
-          );
+            this.state.activeIframe?.element === el &&
+            this.state.activeIframe?.state === "hover";
 
           return (
             <div
               key={el.id}
-              className={clsx("excalidraw__embeddable-container", {
+              className={clsx("excalidraw__generated-iframe-container", {
                 "is-hovered": isHovered,
               })}
               style={{
@@ -1955,30 +1684,14 @@ class App extends React.Component<AppProps, AppState> {
                   (this.state.openDialog?.name === "elementLinkSelector"
                     ? DEFAULT_REDUCED_GLOBAL_ALPHA
                     : 1),
-                ["--embeddable-radius" as string]: `${getCornerRadius(
+                ["--generated-iframe-radius" as string]: `${getCornerRadius(
                   Math.min(el.width, el.height),
                   el,
                 )}px`,
               }}
             >
               <div
-                //this is a hack that addresses isse with embedded excalidraw.com embeddable
-                //https://github.com/excalidraw/excalidraw/pull/6691#issuecomment-1607383938
-                /*ref={(ref) => {
-                  if (!this.excalidrawContainerRef.current) {
-                    return;
-                  }
-                  const container = this.excalidrawContainerRef.current;
-                  const sh = container.scrollHeight;
-                  const ch = container.clientHeight;
-                  if (sh !== ch) {
-                    container.style.height = `${sh}px`;
-                    setTimeout(() => {
-                      container.style.height = `100%`;
-                    });
-                  }
-                }}*/
-                className="excalidraw__embeddable-container__inner"
+                className="excalidraw__generated-iframe-container__inner"
                 style={{
                   width: isVisible ? `${el.width}px` : 0,
                   height: isVisible ? `${el.height}px` : 0,
@@ -1989,55 +1702,28 @@ class App extends React.Component<AppProps, AppState> {
                 }}
               >
                 {isHovered && (
-                  <div className="excalidraw__embeddable-hint">
-                    {t("buttons.embeddableInteractionButton")}
+                  <div className="excalidraw__generated-iframe-hint">
+                    {t("buttons.generatedIframeInteractionButton")}
                   </div>
                 )}
                 <div
-                  className="excalidraw__embeddable__outer"
+                  className="excalidraw__generated-iframe__outer"
                   style={{
                     padding: `${el.strokeWidth}px`,
                   }}
                 >
-                  <div
-                    className="excalidraw__embeddable__content"
-                    style={{
-                      width: `${embeddableViewportScale * 100}%`,
-                      height: `${embeddableViewportScale * 100}%`,
-                      transform: `scale(${1 / embeddableViewportScale})`,
-                    }}
-                  >
-                    {(isEmbeddableElement(el)
-                      ? this.props.renderEmbeddable?.(el, this.state)
-                      : null) ?? (
-                      <iframe
-                        ref={(ref) => this.cacheEmbeddableRef(el, ref)}
-                        className="excalidraw__embeddable"
-                        srcDoc={
-                          src?.type === "document"
-                            ? src.srcdoc(this.state.theme)
-                            : undefined
-                        }
-                        src={
-                          src?.type !== "document" ? src?.link ?? "" : undefined
-                        }
-                        // https://stackoverflow.com/q/18470015
-                        scrolling="no"
-                        referrerPolicy="no-referrer-when-downgrade"
-                        title="Excalidraw Embedded Content"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen={true}
-                        sandbox={`${
-                          src?.sandbox?.allowSameOrigin
-                            ? "allow-same-origin"
-                            : ""
-                        } allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation allow-downloads`}
-                      />
-                    )}
-                  </div>
+                  <iframe
+                    ref={(ref) => this.cacheIframeRef(el, ref)}
+                    className="excalidraw__generated-iframe"
+                    srcDoc={srcDoc}
+                    scrolling="no"
+                    title="Excalidraw Generated Content"
+                    allowFullScreen
+                    sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation allow-downloads"
+                  />
                 </div>
                 {isPendingGeneration && (
-                  <div className="excalidraw__embeddable__generating">
+                  <div className="excalidraw__generated-iframe__generating">
                     <Spinner size="1em" />
                     Generating…
                   </div>
@@ -2375,9 +2061,8 @@ class App extends React.Component<AppProps, AppState> {
 
     const allElementsMap = this.scene.getNonDeletedElementsMap();
 
-    // a tool dragged out of the toolbar previews on the new-element canvas
     // (it is not in the scene until dropped)
-    const previewElement = newElementCanvasElement ?? this.toolDrag.preview;
+    const previewElement = newElementCanvasElement;
 
     const shouldBlockPointerEvents =
       // default back to `--ui-pointerEvents` flow if setPointerCapture
@@ -2387,10 +2072,7 @@ class App extends React.Component<AppProps, AppState> {
         : this.state.selectionElement ||
           this.state.newElement ||
           this.state.selectedElementsAreBeingDragged ||
-          this.state.resizingElement ||
-          (this.state.activeTool.type === "laser" &&
-            // technically we can just test on this once we make it more safe
-            this.state.cursorButton === "down");
+          this.state.resizingElement;
 
     const firstSelectedElement = selectedElements[0];
 
@@ -2427,15 +2109,19 @@ class App extends React.Component<AppProps, AppState> {
               !!this.props.viewportStatusFrame?.border,
             "excalidraw--viewport-status-label":
               !!this.props.viewportStatusFrame?.label,
-            "excalidraw--zen-mode": this.state.zenModeEnabled,
           },
         )}
         style={{
           ["--ui-pointerEvents" as any]: shouldBlockPointerEvents
             ? POINTER_EVENTS.disabled
             : POINTER_EVENTS.enabled,
-          ["--right-sidebar-width" as any]: `${RIGHT_SIDEBAR_WIDTH}px`,
-          ["--zen-mode-transition-duration" as any]: `${ZEN_MODE_TRANSITION_DURATION}ms`,
+          ["--right-sidebar-width" as any]:
+            (this.state.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR
+              ? getElementSelectionSidebarWidth(
+                  this.state.elementSelectionSidebarWidth,
+                  this.state.width,
+                )
+              : RIGHT_SIDEBAR_WIDTH) + "px",
         }}
         ref={this.excalidrawContainerRef}
         onDrop={this.isFileDropEnabled() ? this.handleAppOnDrop : undefined}
@@ -2491,10 +2177,6 @@ class App extends React.Component<AppProps, AppState> {
                             renderTopLeftUI={renderTopLeftUI}
                             renderTopRightUI={renderTopRightUI}
                             renderCustomStats={renderCustomStats}
-                            showExitZenModeBtn={
-                              typeof this.props?.zenModeEnabled ===
-                                "undefined" && this.state.zenModeEnabled
-                            }
                             UIOptions={this.props.UIOptions}
                             onExportImage={this.onExportImage}
                             renderWelcomeScreen={
@@ -2502,7 +2184,6 @@ class App extends React.Component<AppProps, AppState> {
                               this.state.showWelcomeScreen &&
                               this.state.activeTool.type ===
                                 this.state.preferredSelectionTool.type &&
-                              !this.state.zenModeEnabled &&
                               !this.scene.getElementsIncludingDeleted().length
                             }
                             app={this}
@@ -2519,12 +2200,7 @@ class App extends React.Component<AppProps, AppState> {
                           <div className="excalidraw-contextMenuContainer" />
                           <div className="excalidraw-eye-dropper-container" />
                           <SVGLayer
-                            trails={[
-                              this.laserTrails,
-                              this.lassoTrail,
-                              this.eraserTrail,
-                              this.drawShape.trail,
-                            ]}
+                            trails={[this.lassoTrail, this.eraserTrail]}
                           />
                           {this.isDefaultUIEnabled() && <CursorHint />}
                           {this.isDefaultUIEnabled() &&
@@ -2541,10 +2217,6 @@ class App extends React.Component<AppProps, AppState> {
                                 scene={this.scene}
                                 setAppState={this.setAppState}
                                 onLinkOpen={this.props.onLinkOpen}
-                                setToast={this.setToast}
-                                updateEmbedValidationStatus={
-                                  this.updateEmbedValidationStatus
-                                }
                               />
                             )}
                           {this.isDefaultUIEnabled() &&
@@ -2598,7 +2270,7 @@ class App extends React.Component<AppProps, AppState> {
                                       try {
                                         iframe.requestFullscreen();
                                         this.setState({
-                                          activeEmbeddable: {
+                                          activeIframe: {
                                             element: firstSelectedElement,
                                             state: "active",
                                           },
@@ -2656,8 +2328,6 @@ class App extends React.Component<AppProps, AppState> {
                                 this.state.colorLibrary,
                                 this.state.viewBackgroundColor,
                               ),
-                              embedsValidationStatus:
-                                this.embedsValidationStatus,
                               elementsPendingErasure:
                                 this.elementsPendingErasure,
                               pendingFlowchartNodes:
@@ -2685,22 +2355,12 @@ class App extends React.Component<AppProps, AppState> {
                                   this.state.colorLibrary,
                                   this.state.viewBackgroundColor,
                                 ),
-                                embedsValidationStatus:
-                                  this.embedsValidationStatus,
                                 elementsPendingErasure:
                                   this.elementsPendingErasure,
                                 pendingFlowchartNodes: null,
                                 theme: this.state.theme,
                                 ...this.getRenderOverrideConfig(),
                               }}
-                              // a tool dragged out of the toolbar previews
-                              // translucently; the element itself is drawn
-                              // exactly as it will land
-                              opacity={
-                                this.toolDrag.preview
-                                  ? TOOL_DRAG_PREVIEW_OPACITY
-                                  : undefined
-                              }
                             />
                           )}
                           <InteractiveCanvas
@@ -2757,7 +2417,7 @@ class App extends React.Component<AppProps, AppState> {
                               <ConvertElementTypePopup app={this} />
                             )}
                         </ExcalidrawActionManagerContext.Provider>
-                        {this.renderEmbeddables()}
+                        {this.renderGeneratedIframes()}
                       </ExcalidrawElementsContext.Provider>
                     </ExcalidrawAppStateContext.Provider>
                   </ExcalidrawSetAppStateContext.Provider>
@@ -2943,7 +2603,7 @@ class App extends React.Component<AppProps, AppState> {
             return;
           }
           // the pending iframe document renders the partial html itself
-          // (see the streaming shell in `renderEmbeddables`) — we only feed
+          // (see the streaming shell in `renderGeneratedIframes`) — we only feed
           // it snapshots of the html received so far
           this.getHTMLIFrameElement(frameElement)?.contentWindow?.postMessage(
             {
@@ -3089,18 +2749,10 @@ class App extends React.Component<AppProps, AppState> {
           this.state.activeTool.type !== "selection"
         ) {
           // no target: the pick becomes the default of whichever color
-          // domain (regular / sticky note) the active tool draws in
           this.syncActionResult({
             appState: {
               ...this.state,
-              ...getColorTargetAppStateUpdates(
-                resolveColorTarget(
-                  this.state,
-                  this.scene.getNonDeletedElements(),
-                  property,
-                ),
-                color,
-              ),
+              ...getColorTargetAppStateUpdates(property, color),
             },
             captureUpdate: CaptureUpdateAction.IMMEDIATELY,
           });
@@ -3120,10 +2772,7 @@ class App extends React.Component<AppProps, AppState> {
               .getElementsIncludingDeleted()
               .map((el) =>
                 targetIds.has(el.id)
-                  ? newElementWith(
-                      el,
-                      getColorUpdate(el, property, color, elementsMap),
-                    )
+                  ? newElementWith(el, { [property]: color })
                   : el,
               ),
             captureUpdate: CaptureUpdateAction.IMMEDIATELY,
@@ -3187,7 +2836,6 @@ class App extends React.Component<AppProps, AppState> {
 
     if (actionResult.appState || this.state.contextMenu) {
       let viewModeEnabled = actionResult?.appState?.viewModeEnabled || false;
-      let zenModeEnabled = actionResult?.appState?.zenModeEnabled || false;
       const theme =
         actionResult?.appState?.theme || this.props.theme || THEME.LIGHT;
       const name = actionResult?.appState?.name ?? this.state.name;
@@ -3201,10 +2849,6 @@ class App extends React.Component<AppProps, AppState> {
       // result and the host-supplied `viewModeEnabled` prop)
       if (!this.isInteractionEnabled()) {
         viewModeEnabled = true;
-      }
-
-      if (typeof this.props.zenModeEnabled !== "undefined") {
-        zenModeEnabled = this.props.zenModeEnabled;
       }
 
       this.setState((prevAppState) => {
@@ -3251,7 +2895,6 @@ class App extends React.Component<AppProps, AppState> {
             )
               ? strokeColor
               : LIBRARY_BLACK,
-            currentItemStickynoteStrokeColor: LIBRARY_BLACK,
           }),
           currentItemFontFamily:
             this.props.UIOptions.textFontFamily ??
@@ -3263,7 +2906,6 @@ class App extends React.Component<AppProps, AppState> {
           contextMenu: null,
           editingTextElement,
           viewModeEnabled,
-          zenModeEnabled,
           theme,
           name,
           errorMessage,
@@ -3425,7 +3067,7 @@ class App extends React.Component<AppProps, AppState> {
       openPopup: null,
       cursorButton: "up",
       bindMode: "orbit",
-      activeEmbeddable: null,
+      activeIframe: null,
       activeLockedId: null,
       selectedElementsAreBeingDragged: false,
       selectionElement: null,
@@ -3500,7 +3142,7 @@ class App extends React.Component<AppProps, AppState> {
 
     if (this.isEmbedsEnabled(prevProps) !== this.isEmbedsEnabled()) {
       if (!this.isEmbedsEnabled()) {
-        this.setState({ activeEmbeddable: null });
+        this.setState({ activeIframe: null });
       }
     }
 
@@ -3508,17 +3150,11 @@ class App extends React.Component<AppProps, AppState> {
       this.isToolSupported(prevState.activeTool.type, prevProps) !==
       this.isToolSupported(this.state.activeTool.type)
     ) {
-      if (!this.isToolSupported(this.state.activeTool.type)) {
-        // end a possibly mid-stroke laser trail (the stroke's own window
-        // listeners tear down on the next pointerup)
-        this.laserTrails.endPath();
-      }
       this.cursor.reset();
     }
 
     // invariant: while non-interactive, the active tool is either
     // input-enabled (`interaction.enabled.tools`) or the neutral default —
-    // reset stale tool state (e.g. a presenter's laser after handing off)
     // so it doesn't leak through `onChange` / collab pointer payloads or
     // linger until interaction is re-enabled
     if (
@@ -3630,13 +3266,15 @@ class App extends React.Component<AppProps, AppState> {
         isLoading: opts?.resetLoadingState ? false : state.isLoading,
         theme: this.state.theme,
         colorLibrary: state.colorLibrary,
+        textFormatLibrary: state.textFormatLibrary,
+        textReplacementRules: state.textReplacementRules,
         ...(this.props.UIOptions.shapeTextOnly && {
           currentItemFontSize: state.currentItemFontSize,
           currentItemShapeTextColor: state.currentItemShapeTextColor,
+          currentItemCardStrokeColor: state.currentItemCardStrokeColor,
         }),
         ...(state.colorLibrary && {
           currentItemStrokeColor: LIBRARY_BLACK,
-          currentItemStickynoteStrokeColor: LIBRARY_BLACK,
         }),
         toolbarHiddenTools: state.toolbarHiddenTools,
         toolbarPinnedTools: state.toolbarPinnedTools,
@@ -3732,6 +3370,10 @@ class App extends React.Component<AppProps, AppState> {
         )
       : null;
     if (this.props.UIOptions.shapeTextOnly) {
+      // Older versions remembered an invisible stroke as the drawing default.
+      if (restoredAppState.currentItemOpacity === 0) {
+        restoredAppState.currentItemOpacity = DEFAULT_ELEMENT_PROPS.opacity;
+      }
       restoredAppState.frameRendering = {
         ...restoredAppState.frameRendering,
         clip: false,
@@ -4037,8 +3679,6 @@ class App extends React.Component<AppProps, AppState> {
       }
     }
 
-    this.ownerWindow.clearTimeout(this.zenModeTransitionTimer);
-    this.unmarkZenModeTransition();
     this.editorLifecycleEvents.emit("editor:unmount");
     this.props.onUnmount?.();
     this.props.onExcalidrawAPI?.(null);
@@ -4062,9 +3702,6 @@ class App extends React.Component<AppProps, AppState> {
     this.viewport.destroy();
     this.removeEventListeners();
     this.library.destroy();
-    this.laserTrails.stop();
-    this.drawShape.stop();
-    this.toolDrag.cancel();
     this.eraserTrail.stop();
     this.onChangeEmitter.clear();
     this.store.onStoreIncrementEmitter.clear();
@@ -4093,10 +3730,10 @@ class App extends React.Component<AppProps, AppState> {
     if (
       // points to the iframe element we fullscreened
       !this.ownerDocument.fullscreenElement &&
-      this.state.activeEmbeddable?.state === "active"
+      this.state.activeIframe?.state === "active"
     ) {
       this.setState({
-        activeEmbeddable: null,
+        activeIframe: null,
       });
     }
   };
@@ -4114,12 +3751,6 @@ class App extends React.Component<AppProps, AppState> {
     // -------------------------------------------------------------------------
 
     this.onRemoveEventListenersEmitter.once(
-      addEventListener(
-        this.ownerWindow,
-        EVENT.MESSAGE,
-        this.onWindowMessage,
-        false,
-      ),
       // cancelled even when drops are ignored (view mode, non-interactive),
       // so a dropped file doesn't make the browser navigate away to it
       addEventListener(
@@ -4365,43 +3996,6 @@ class App extends React.Component<AppProps, AppState> {
     }
   }
 
-  getSnapshotBeforeUpdate(prevProps: AppProps, prevState: AppState) {
-    // before the DOM update, so the transition styles are in place by the time
-    // the zen-mode class changes (layout reads during commit would otherwise
-    // resolve the new styles without them)
-    if (prevState.zenModeEnabled !== this.state.zenModeEnabled) {
-      this.markZenModeTransition();
-    }
-    return null;
-  }
-
-  /**
-   * Flags the container while toggling zen mode so that UI chrome
-   * (backgrounds etc.) animates only then, and hover transitions stay
-   * instant. A data attribute so that React doesn't reset it on re-render.
-   */
-  private markZenModeTransition() {
-    const container = this.excalidrawContainerRef.current;
-    if (!container) {
-      return;
-    }
-    // controls fade out or slide over without the pointer moving, so nothing
-    // would retract a tooltip anchored to one of them
-    hideTooltip();
-    container.setAttribute("data-zen-mode-transition", "");
-    this.ownerWindow.clearTimeout(this.zenModeTransitionTimer);
-    this.zenModeTransitionTimer = this.ownerWindow.setTimeout(() => {
-      this.unmarkZenModeTransition();
-      // slightly past the CSS transition so it isn't cut short
-    }, ZEN_MODE_TRANSITION_DURATION + 100);
-  }
-
-  private unmarkZenModeTransition() {
-    this.excalidrawContainerRef.current?.removeAttribute(
-      "data-zen-mode-transition",
-    );
-  }
-
   componentDidUpdate(prevProps: AppProps, prevState: AppState) {
     const renderOverridesUpdatePending = this.renderOverridesUpdatePending;
     this.renderOverridesUpdatePending = false;
@@ -4456,7 +4050,7 @@ class App extends React.Component<AppProps, AppState> {
 
     this.appStateObserver.flush(prevState);
 
-    this.updateEmbeddables();
+    this.pruneIframeRefs();
     const elements = this.scene.getElementsIncludingDeleted();
     const elementsMap = this.scene.getElementsMapIncludingDeleted();
 
@@ -4516,13 +4110,6 @@ class App extends React.Component<AppProps, AppState> {
     ) {
       this.cursor.applyForTool();
     }
-    if (
-      this.state.activeTool.type === "bucketfill" &&
-      prevState.currentItemBackgroundColor !==
-        this.state.currentItemBackgroundColor
-    ) {
-      this.cursor.applyForTool();
-    }
 
     // Hide hyperlink popup if shown when element type is not selection
     if (
@@ -4550,10 +4137,6 @@ class App extends React.Component<AppProps, AppState> {
       this.setState({
         hoveredElementIds: {},
       });
-    }
-
-    if (prevProps.zenModeEnabled !== this.props.zenModeEnabled) {
-      this.setState({ zenModeEnabled: !!this.props.zenModeEnabled });
     }
 
     if (prevProps.theme !== this.props.theme && this.props.theme) {
@@ -4728,7 +4311,7 @@ class App extends React.Component<AppProps, AppState> {
     if (event.touches.length === 2) {
       this.setState({
         selectedElementIds: makeNextSelectedElementIds({}, this.state),
-        activeEmbeddable: null,
+        activeIframe: null,
       });
     }
   };
@@ -4865,14 +4448,7 @@ class App extends React.Component<AppProps, AppState> {
     this.contextMenu.resetLongPress();
 
     if (event.type === "pointercancel") {
-      // the browser took the pointer over (scroll, palm rejection) — no
-      // pointerup will follow, so the armed bucket fill must not commit and
-      // the text tool's pending center click must not resolve either. Both
-      // are canceled right here, ahead of the gesture teardown that follows
-      // (handleCanvasPointerCancel): that teardown first flushes a pointermove
-      // the gesture has queued, and with the click still pending that move
-      // would resolve it as a drag.
-      this.bucketFill.cancel();
+      // Cancel the pending text click before pointer-cancel teardown.
       this.textTool.cancel();
     }
 
@@ -5129,7 +4705,6 @@ class App extends React.Component<AppProps, AppState> {
       );
 
       if (collaborators) {
-        this.laserTrails.updateCollabTrails(collaborators);
         this.setState({ collaborators });
       }
     },
@@ -5423,14 +4998,7 @@ class App extends React.Component<AppProps, AppState> {
 
       // Handle Alt key for bind mode
       if (event.key === KEYS.ALT) {
-        if (
-          this.state.activeTool.type === "bucketfill" &&
-          !essentialShortcutsOnly
-        ) {
-          this.bucketFill.openTemporaryEyeDropper();
-          event.preventDefault();
-          return;
-        } else if (getFeatureFlag("COMPLEX_BINDINGS")) {
+        if (getFeatureFlag("COMPLEX_BINDINGS")) {
           this.handleSkipBindMode();
         } else if (!event.repeat) {
           // Alt changes how the point being placed or dragged binds, so re-run
@@ -5471,9 +5039,9 @@ class App extends React.Component<AppProps, AppState> {
         !this.state.selectionElement &&
         !this.state.selectedElementsAreBeingDragged
       ) {
-        const shape = findShapeByKey(event.key, this, event.shiftKey);
+        const shape = findShapeByKey(event.key, event.shiftKey);
 
-        if (this.state.viewModeEnabled && !oneOf(shape, ["laser", "hand"])) {
+        if (this.state.viewModeEnabled) {
           return;
         }
 
@@ -5505,21 +5073,7 @@ class App extends React.Component<AppProps, AppState> {
             );
           }
 
-          if (
-            shape === "bucketfill" &&
-            this.state.activeTool.type === "bucketfill"
-          ) {
-            this.bucketFill.cycleBackgroundColor();
-          } else if (
-            shape === "lasso" &&
-            this.state.activeTool.type === "laser"
-          ) {
-            this.setActiveTool({
-              type: this.state.preferredSelectionTool.type,
-            });
-          } else {
-            this.setActiveTool({ type: shape }, { toggle: true });
-          }
+          this.setActiveTool({ type: shape }, { toggle: true });
 
           event.stopPropagation();
 
@@ -5793,8 +5347,7 @@ class App extends React.Component<AppProps, AppState> {
       !this.props.UIOptions.essentialShortcutsOnly
     ) {
       if (
-        (this.state.viewModeEnabled &&
-          this.state.activeTool.type !== "laser") ||
+        this.state.viewModeEnabled ||
         this.state.openDialog?.name === "elementLinkSelector"
       ) {
         this.cursor.set(CURSOR_TYPE.GRAB);
@@ -5805,10 +5358,6 @@ class App extends React.Component<AppProps, AppState> {
         this.selection.clear();
       }
       this.pan.setSpaceHeld(false);
-    }
-
-    if (event.key === KEYS.ALT) {
-      this.bucketFill.closeTemporaryEyeDropper();
     }
 
     if (
@@ -5961,13 +5510,6 @@ class App extends React.Component<AppProps, AppState> {
       return;
     }
 
-    if (this.drawShape.hasPendingGesture()) {
-      // switching tools mid-sketch (e.g. paste resets to the selection tool)
-      // must not strand the gesture — commit it through the finalize funnel
-      // while the drawShape tool is still active
-      this.actionManager.executeAction(actionFinalize);
-    }
-
     const isToggleTool = TOGGLE_TOOLS.includes(tool.type);
     const toggle = opts.toggle === true && isToggleTool;
 
@@ -5988,9 +5530,7 @@ class App extends React.Component<AppProps, AppState> {
             lastActiveTool: this.state.activeTool,
           })
         : updateActiveTool(this.state, tool);
-    if (nextActiveTool.type === "hand") {
-      this.cursor.set(CURSOR_TYPE.GRAB);
-    } else if (!this.pan.isSpaceHeld()) {
+    if (!this.pan.isSpaceHeld()) {
       this.cursor.applyForTool(nextActiveTool);
     }
     if (isToolIcon(this.ownerDocument.activeElement)) {
@@ -6007,7 +5547,7 @@ class App extends React.Component<AppProps, AppState> {
       const commonResets = {
         snapLines: prevState.snapLines.length ? [] : prevState.snapLines,
         originSnapOffset: null,
-        activeEmbeddable: null,
+        activeIframe: null,
         selectedLinearElement: isSelectionLikeTool(nextActiveTool.type)
           ? prevState.selectedLinearElement
           : null,
@@ -6088,7 +5628,7 @@ class App extends React.Component<AppProps, AppState> {
     if (this.isTouchScreenMultiTouchGesture()) {
       this.setState({
         selectedElementIds: makeNextSelectedElementIds({}, this.state),
-        activeEmbeddable: null,
+        activeIframe: null,
       });
     }
     gesture.initialScale = this.state.zoom.value;
@@ -6241,7 +5781,7 @@ class App extends React.Component<AppProps, AppState> {
       considerBoundingBox?: boolean;
     },
   ): NonDeleted<ExcalidrawElement>[] {
-    const iframeLikes: Ordered<NonDeleted<ExcalidrawIframeLikeElement>>[] = [];
+    const iframeLikes: Ordered<NonDeleted<ExcalidrawIframeElement>>[] = [];
     const hitOrder = this.getElementsInHitOrder({
       sceneNonce: this.scene.getSceneNonce(),
     });
@@ -6264,9 +5804,9 @@ class App extends React.Component<AppProps, AppState> {
       .filter((el) => {
         // The parameter elements comes ordered from lower z-index to higher.
         // We want to preserve that order on the returned array.
-        // Exception being embeddables which should be on top of everything else in
+        // Exception being generated iframes which should be on top of everything else in
         // terms of hit testing.
-        if (isIframeLikeElement(el)) {
+        if (isIframeElement(el)) {
           iframeLikes.push(el);
           return false;
         }
@@ -6293,7 +5833,7 @@ class App extends React.Component<AppProps, AppState> {
       this.state.frameRendering.clip &&
       // iframe-like elements are rendered as DOM overlays and are not
       // visually clipped by their containing frames
-      !isIframeLikeElement(element) &&
+      !isIframeElement(element) &&
       isFrameClippable(element, elementsMap) &&
       !isCursorInFrame(
         { x, y },
@@ -6435,14 +5975,8 @@ class App extends React.Component<AppProps, AppState> {
     ) {
       return;
     }
-    // alt-clicks cycle the selection, so their double-click does nothing
-    // (autoshape doesn't select, alt is its free-text-at-point escape hatch;
-    // the crop editor doesn't cycle, alt mirrors the sides it uncrops)
-    if (
-      event.altKey &&
-      this.state.activeTool.type !== "autoshape" &&
-      !this.state.croppingElementId
-    ) {
+    // Alt-clicks cycle selection, except in the crop editor.
+    if (event.altKey && !this.state.croppingElementId) {
       return;
     }
     // case: double-clicking with arrow/line tool selected would both create
@@ -6450,14 +5984,7 @@ class App extends React.Component<AppProps, AppState> {
     if (this.state.multiElement) {
       return;
     }
-    // double click only creates/edits text in selection mode, or with the
-    // autoshape tool (double-click-to-type without leaving the tool; all the
-    // selection-dependent branches below are inert there since autoshape
-    // never selects anything)
-    if (
-      this.state.activeTool.type !== this.state.preferredSelectionTool.type &&
-      this.state.activeTool.type !== "autoshape"
-    ) {
+    if (this.state.activeTool.type !== this.state.preferredSelectionTool.type) {
       return;
     }
 
@@ -6601,10 +6128,33 @@ class App extends React.Component<AppProps, AppState> {
     if (!this.state.viewModeEnabled) {
       const hitElement = this.getElementAtPosition(sceneX, sceneY);
 
-      if (isIframeLikeElement(hitElement)) {
+      if (isTableElement(hitElement)) {
+        if (!hitElement.locked) {
+          const { x, y, width, height, angle } = hitElement;
+          const dx = sceneX - x - width / 2;
+          const dy = sceneY - y - height / 2;
+          const localX =
+            dx * Math.cos(angle) + dy * Math.sin(angle) + width / 2;
+          const localY =
+            -dx * Math.sin(angle) + dy * Math.cos(angle) + height / 2;
+          this.setOpenDialog({
+            name: "editTable",
+            elementId: hitElement.id,
+            cellIndex: getTableCellIndex(
+              hitElement,
+              localX,
+              localY,
+              this.renderEnvironment,
+            ),
+          });
+        }
+        return;
+      }
+
+      if (isIframeElement(hitElement)) {
         if (this.isIframeLikeInteractive(hitElement)) {
           this.setState({
-            activeEmbeddable: { element: hitElement, state: "active" },
+            activeIframe: { element: hitElement, state: "active" },
           });
         }
         return;
@@ -6626,11 +6176,6 @@ class App extends React.Component<AppProps, AppState> {
 
         if (container) {
           if (
-            // with autoshape, any hit inside a bindable shape means "type in
-            // this shape" — unlike selection mode, a transparent unfilled
-            // container binds even when its stroke wasn't hit (Alt keeps the
-            // free-text-at-point escape hatch)
-            this.state.activeTool.type === "autoshape" ||
             hasBoundTextElement(container) ||
             !isTransparent(container.backgroundColor) ||
             hitElementItself({
@@ -6899,8 +6444,8 @@ class App extends React.Component<AppProps, AppState> {
 
     // clicking outside an active embed deactivates it (view-mode style;
     // clicks inside it are consumed by the embed itself)
-    if (this.state.activeEmbeddable?.state === "active") {
-      this.setState({ activeEmbeddable: null });
+    if (this.state.activeIframe?.state === "active") {
+      this.setState({ activeIframe: null });
     }
   };
 
@@ -7017,6 +6562,70 @@ class App extends React.Component<AppProps, AppState> {
     );
   };
 
+  public insertTable = (rows: number, columns: number) => {
+    if (
+      !isTableDimension(rows) ||
+      !isTableDimension(columns) ||
+      !this.isInteractionEnabled() ||
+      this.state.viewModeEnabled
+    ) {
+      return;
+    }
+
+    const state = this.state;
+    const center = viewportCoordsToSceneCoords(
+      {
+        clientX: state.offsetLeft + state.width / 2,
+        clientY: state.offsetTop + state.height / 2,
+      },
+      state,
+    );
+    const width = columns * TABLE_DEFAULT_CELL_WIDTH;
+    const height = rows * TABLE_DEFAULT_CELL_HEIGHT;
+    const [x, y] = getGridPoint(
+      center.x - width / 2,
+      center.y - height / 2,
+      this.getEffectiveGridSize(),
+    );
+    const rectangle = newElement({
+      type: "rectangle",
+      x,
+      y,
+      width,
+      height,
+      strokeColor: LIBRARY_BLACK,
+      backgroundColor: "transparent",
+      fillStyle: "solid",
+      strokeWidth: this.getCurrentItemStrokeWidth("rectangle"),
+      strokeStyle: "solid",
+      roughness: 0,
+      opacity: 100,
+      roundness: null,
+      locked: false,
+      frameId: this.getTopLayerFrameAtSceneCoords(center)?.id ?? null,
+    });
+    const table = {
+      ...rectangle,
+      type: "rectangle" as const,
+      table: { rows, columns, cells: Array<string>(rows * columns).fill("") },
+    };
+
+    this.store.scheduleCapture();
+    this.insertNewElements([table]);
+    this.setActiveTool({ type: this.state.preferredSelectionTool.type });
+    this.setState(
+      {
+        openDialog: null,
+        ...getSelectionStateForElements(
+          [table],
+          this.scene.getNonDeletedElements(),
+          this.state,
+        ),
+      },
+      () => this.focusContainer(),
+    );
+  };
+
   public insertNewElements = (elements: readonly ExcalidrawElement[]) => {
     if (!elements.length) {
       return;
@@ -7066,7 +6675,6 @@ class App extends React.Component<AppProps, AppState> {
       if (this.isToolSupported(this.state.activeTool.type)) {
         // keep broadcasting the pointer (`props.onPointerUpdate`) between
         // strokes of the enabled tool, so e.g. a presenter's cursor stays
-        // visible to collaborators while the laser isn't drawing
         this.savePointer(event.clientX, event.clientY, this.state.cursorButton);
       }
       if (this.isNavigationEnabled()) {
@@ -7413,13 +7021,9 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     const isPressingAnyButton = Boolean(event.buttons);
-    const isLaserTool = this.state.activeTool.type === "laser";
     if (
       isPressingAnyButton ||
-      // checking against laser so that if you mouseover with a laser tool
-      // over a link/embeddable, we change the cursor
-      (!isLaserTool &&
-        this.state.activeTool.type !== "selection" &&
+      (this.state.activeTool.type !== "selection" &&
         this.state.activeTool.type !== "lasso" &&
         this.state.activeTool.type !== "text" &&
         this.state.activeTool.type !== "eraser")
@@ -7514,12 +7118,9 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     if (!this.applyElementLinkHoverAffordance()) {
-      if (isLaserTool) {
-        return;
-      }
       if (
         hitElement &&
-        (hitElement.link || isEmbeddableElement(hitElement)) &&
+        hitElement.link &&
         this.state.selectedElementIds[hitElement.id] &&
         !this.state.contextMenu &&
         !this.state.showHyperlinkPopup
@@ -7781,7 +7382,6 @@ class App extends React.Component<AppProps, AppState> {
     // with the active tool allowed via `interaction.enabled.tools`, the
     // pointer keeps driving it through the full flow below — safe while
     // non-interactive because that implies view mode, whose gates constrain
-    // everything except the tool-usage path (laser & custom tools)
 
     const selectedElements = this.scene.getSelectedElements(this.state);
 
@@ -7808,11 +7408,7 @@ class App extends React.Component<AppProps, AppState> {
     }
 
     this.maybeCleanupAfterMissingPointerUp(event.nativeEvent);
-    // laser pointer is a presentation aid, not an edit — using it while
-    // following someone shouldn't break follow
-    if (this.state.activeTool.type !== "laser") {
-      this.requestUnfollow();
-    }
+    this.requestUnfollow();
 
     if (this.state.searchMatches) {
       this.setState((state) => {
@@ -7929,7 +7525,6 @@ class App extends React.Component<AppProps, AppState> {
     this.lastPointerDownEvent = event;
 
     // we must exit before we set `cursorButton` state and `savePointer`
-    // else it will send pointer state & laser pointer events in collab when
     // panning
     if (this.pan.start(event)) {
       return;
@@ -8125,27 +7720,8 @@ class App extends React.Component<AppProps, AppState> {
         pointerDownState,
         this.state.activeTool.type,
       );
-    } else if (this.state.activeTool.type === "laser") {
-      this.laserTrails.startPath(
-        pointerDownState.lastCoords.x,
-        pointerDownState.lastCoords.y,
-      );
-    } else if (this.state.activeTool.type === "autoshape") {
-      this.drawShape.handlePointerDown(pointerDownState);
-    } else if (this.state.activeTool.type === TOOL_TYPE.bucketfill) {
-      // one-shot click tool: pointer down only ARMS the fill — it commits in
-      // the shared pointer-up teardown, and only when the interaction stayed
-      // a single-pointer click (a second finger, a context menu, or a
-      // pointercancel aborts it). Dispatched like any other tool (laser has
-      // the same shape) so the shared pointer lifecycle below — public
-      // onPointerDown/onPointerUp callbacks, pointer-up teardown,
-      // missing-pointer-up cleanup — runs for bucket clicks too. In view
-      // mode this branch is unreachable:
-      // `pan.start` swallows the pointer-down.
-      this.bucketFill.handlePointerDown(scenePointer);
     } else if (
       this.state.activeTool.type !== "eraser" &&
-      this.state.activeTool.type !== "hand" &&
       this.state.activeTool.type !== "image"
     ) {
       this.createGenericElementOnPointerDown(
@@ -8252,7 +7828,7 @@ class App extends React.Component<AppProps, AppState> {
       this.state.viewModeEnabled
     ) {
       this.setState({
-        activeEmbeddable: null,
+        activeIframe: null,
         selectedElementIds: {},
       });
     }
@@ -8582,60 +8158,6 @@ class App extends React.Component<AppProps, AppState> {
       locked: false,
       width,
       height,
-    });
-
-    this.insertNewElement(element);
-
-    return element;
-  };
-
-  //create rectangle element with youtube top left on nearest grid point width / hight 640/360
-  public insertEmbeddableElement = ({
-    sceneX,
-    sceneY,
-    link,
-  }: {
-    sceneX: number;
-    sceneY: number;
-    link: string;
-  }) => {
-    const [gridX, gridY] = getGridPoint(
-      sceneX,
-      sceneY,
-      this.lastPointerDownEvent?.[KEYS.CTRL_OR_CMD]
-        ? null
-        : this.getEffectiveGridSize(),
-    );
-
-    const embedLink = getEmbedLink(link);
-
-    if (!embedLink) {
-      return;
-    }
-
-    if (embedLink.error instanceof URIError) {
-      this.setToast({
-        message: t("toast.unrecognizedLinkFormat"),
-        closable: true,
-      });
-    }
-
-    const element = newEmbeddableElement({
-      type: "embeddable",
-      x: gridX,
-      y: gridY,
-      strokeColor: "transparent",
-      backgroundColor: "transparent",
-      fillStyle: this.state.currentItemFillStyle,
-      strokeWidth: this.getCurrentItemStrokeWidth("embeddable"),
-      strokeStyle: this.state.currentItemStrokeStyle,
-      roughness: this.state.currentItemRoughness,
-      roundness: this.getCurrentItemRoundness("embeddable"),
-      opacity: this.state.currentItemOpacity,
-      locked: false,
-      width: embedLink.intrinsicSize.w,
-      height: embedLink.intrinsicSize.h,
-      link,
     });
 
     this.insertNewElement(element);
@@ -9042,14 +8564,7 @@ class App extends React.Component<AppProps, AppState> {
   ) => getLinePointSnappedToOutline(point, this, event, lineId, alignment);
 
   public getCurrentItemRoundness(
-    elementType:
-      | "selection"
-      | "rectangle"
-      | "stickynote"
-      | "diamond"
-      | "ellipse"
-      | "iframe"
-      | "embeddable",
+    elementType: "selection" | "rectangle" | "diamond" | "ellipse" | "iframe",
   ) {
     return this.state.currentItemRoundness === "round"
       ? {
@@ -9068,7 +8583,7 @@ class App extends React.Component<AppProps, AppState> {
   }
 
   private createGenericElementOnPointerDown = (
-    elementType: ExcalidrawGenericElement["type"] | "embeddable" | "stickynote",
+    elementType: ExcalidrawGenericElement["type"],
     pointerDownState: PointerDownState,
   ): void => {
     const [gridX, gridY] = getGridPoint(
@@ -9084,17 +8599,22 @@ class App extends React.Component<AppProps, AppState> {
       y: gridY,
     });
 
+    const { colorLibrary, currentItemCardStrokeColor, currentItemStrokeColor } =
+      this.state;
+    const isCard =
+      this.props.UIOptions.shapeTextOnly &&
+      (elementType === "rectangle" ||
+        elementType === "diamond" ||
+        elementType === "ellipse");
     const baseElementAttributes = {
       x: gridX,
       y: gridY,
-      strokeColor:
-        elementType === "stickynote"
-          ? this.state.currentItemStickynoteStrokeColor
-          : this.state.currentItemStrokeColor,
-      backgroundColor:
-        elementType === "stickynote"
-          ? this.state.currentItemStickynoteBackgroundColor
-          : this.state.currentItemBackgroundColor,
+      strokeColor: isCard
+        ? canUseLibraryColor(colorLibrary, currentItemCardStrokeColor)
+          ? currentItemCardStrokeColor
+          : LIBRARY_BLACK
+        : currentItemStrokeColor,
+      backgroundColor: this.state.currentItemBackgroundColor,
       fillStyle: this.state.currentItemFillStyle,
       strokeWidth: this.getCurrentItemStrokeWidth(elementType),
       strokeStyle: this.state.currentItemStrokeStyle,
@@ -9106,22 +8626,10 @@ class App extends React.Component<AppProps, AppState> {
     } as const;
 
     let element;
-    if (elementType === "embeddable") {
-      element = newEmbeddableElement({
-        type: "embeddable",
-        ...baseElementAttributes,
-      });
-    } else if (elementType === "stickynote") {
-      element = newStickyNoteElement({
-        type: "stickynote",
-        ...baseElementAttributes,
-      });
-    } else {
-      element = newElement({
-        type: elementType,
-        ...baseElementAttributes,
-      });
-    }
+    element = newElement({
+      type: elementType,
+      ...baseElementAttributes,
+    });
 
     if (element.type === "selection") {
       this.setState({
@@ -9346,14 +8854,6 @@ class App extends React.Component<AppProps, AppState> {
 
       if (isEraserActive(this.state)) {
         this.handleEraser(event, pointerCoords);
-        return;
-      }
-
-      if (this.state.activeTool.type === "laser") {
-        this.laserTrails.addPointToPath(pointerCoords.x, pointerCoords.y);
-      }
-
-      if (this.drawShape.handlePointerMove(pointerCoords)) {
         return;
       }
 
@@ -9731,20 +9231,6 @@ class App extends React.Component<AppProps, AppState> {
         });
       }
 
-      // an armed bucket fill commits only on a GENUINE pointer up. The
-      // missing-pointer-up cleanup replays this handler with the pointer
-      // DOWN event (e.g. when a second finger lands mid-press — pinch/pan
-      // intent) or with a pointercancel, and a tool switch mid-press orphans
-      // the click — all must discard the fill instead of committing an
-      // unwanted edit.
-      if (
-        childEvent.type === "pointerup" &&
-        this.state.activeTool.type === TOOL_TYPE.bucketfill
-      ) {
-        this.bucketFill.handlePointerUp();
-      } else {
-        this.bucketFill.cancel();
-      }
       const {
         newElement,
         resizingElement,
@@ -10013,10 +9499,7 @@ class App extends React.Component<AppProps, AppState> {
         return;
       }
 
-      if (
-        isLinearElement(newElement) &&
-        this.state.activeTool.type !== "autoshape"
-      ) {
+      if (isLinearElement(newElement)) {
         const pointerCoords = viewportCoordsToSceneCoords(
           childEvent,
           this.state,
@@ -10124,94 +9607,6 @@ class App extends React.Component<AppProps, AppState> {
         this.text.handleTextWysiwyg(newElement, {
           isExistingElement: true,
         });
-      }
-
-      if (newElement && isStickyNoteElement(newElement)) {
-        // a gesture under the drag threshold is a click: the default square,
-        // centered on the pointer. A drag keeps its size — previewed
-        // unclamped while the pointer is down — and snaps to the minimum
-        // only now, growing away from the origin corner like the drag did
-        const zoom = this.state.zoom.value;
-        const isClick =
-          newElement.width * zoom < DRAGGING_THRESHOLD &&
-          newElement.height * zoom < DRAGGING_THRESHOLD;
-        let nextGeometry;
-        if (isClick) {
-          const size = DEFAULT_STICKY_NOTE_SIZE;
-          // Snap after centering: half the default size need not be on the grid.
-          const [x, y] = getGridPoint(
-            pointerDownState.origin.x - size / 2,
-            pointerDownState.origin.y - size / 2,
-            childEvent[KEYS.CTRL_OR_CMD] ? null : this.getEffectiveGridSize(),
-          );
-          nextGeometry = {
-            x,
-            y,
-            width: size,
-            height: size,
-          };
-        } else {
-          // one line at the current font ceiling must fit, or the note would
-          // grow on the first keystroke
-          const minSize = getStickyNoteMinSize({
-            fontSize: this.state.currentItemFontSize,
-            fontFamily: this.state.currentItemFontFamily,
-          });
-          let width = Math.max(newElement.width, minSize.width);
-          let height = Math.max(newElement.height, minSize.height);
-          if (!shouldMaintainAspectRatio(childEvent)) {
-            // a plain drag is proportional (Shift frees it); the two floors
-            // differ, so the square is kept through the snap
-            width = height = Math.max(width, height);
-          }
-          const { originInGrid } = pointerDownState;
-          nextGeometry = {
-            // a drag toward the top/left put the note's origin before the
-            // pointer origin; that far edge stays put when the size grows
-            x:
-              newElement.x < originInGrid.x
-                ? originInGrid.x - width
-                : newElement.x,
-            y:
-              newElement.y < originInGrid.y
-                ? originInGrid.y - height
-                : newElement.y,
-            width,
-            height,
-          };
-        }
-
-        this.scene.mutateElement(
-          newElement,
-          { ...nextGeometry, baseHeight: nextGeometry.height },
-          { informMutation: false, isDragging: false },
-        );
-
-        this.store.scheduleCapture();
-        this.scene.triggerUpdate();
-
-        if (activeTool.locked) {
-          this.setState((prevState) => ({
-            newElement: null,
-            selectedElementIds: makeNextSelectedElementIds({}, prevState),
-          }));
-          this.cursor.applyForTool();
-          return;
-        }
-
-        this.cursor.reset();
-        this.setState({
-          newElement: null,
-          activeTool: updateActiveTool(this.state, {
-            type: this.state.preferredSelectionTool.type,
-          }),
-        });
-        this.text.startTextEditing({
-          sceneX: newElement.x + newElement.width / 2,
-          sceneY: newElement.y + newElement.height / 2,
-          container: newElement,
-        });
-        return;
       }
 
       if (
@@ -10474,10 +9869,7 @@ class App extends React.Component<AppProps, AppState> {
             },
             prevState,
           ),
-          showHyperlinkPopup:
-            isEmbeddableElement(newElement) && !newElement.link
-              ? "editor"
-              : prevState.showHyperlinkPopup,
+          showHyperlinkPopup: prevState.showHyperlinkPopup,
         }));
       }
 
@@ -10512,16 +9904,6 @@ class App extends React.Component<AppProps, AppState> {
         bindOrUnbindBindingElements(linearElements, this.scene, this.state);
       }
 
-      if (activeTool.type === "laser") {
-        this.laserTrails.endPath();
-        return;
-      }
-
-      if (activeTool.type === "autoshape") {
-        this.actionManager.executeAction(actionFinalize);
-        return;
-      }
-
       if (
         // only a genuine pointerup is a click of the tool, which reverts it.
         // A replay by the missing-pointerup cleanup — a second finger
@@ -10531,9 +9913,6 @@ class App extends React.Component<AppProps, AppState> {
         childEvent.type === "pointerup" &&
         !this.isToolLocked() &&
         activeTool.type !== "freedraw" &&
-        // bucket fill stays active for back-to-back fills regardless of the
-        // tool lock (paint-bucket UX)
-        activeTool.type !== TOOL_TYPE.bucketfill &&
         (activeTool.type !== "lasso" ||
           // if lasso is turned on but from selection => reset to selection
           (activeTool.type === "lasso" && activeTool.fromSelection))
@@ -11078,6 +10457,9 @@ class App extends React.Component<AppProps, AppState> {
             });
             return;
           }
+          if ((await this.props.onBeforeSceneReplace?.()) === false) {
+            return;
+          }
           this.syncActionResult({
             ...scene,
             elements: this.props.UIOptions.shapeTextOnly
@@ -11157,28 +10539,6 @@ class App extends React.Component<AppProps, AppState> {
         }
       }
     }
-
-    const textItem = dataTransferList.findByType(MIME_TYPES.text);
-
-    if (textItem) {
-      const text = textItem.value;
-      if (
-        text &&
-        embeddableURLValidator(text, this.props.validateEmbeddable) &&
-        (/^(http|https):\/\/[^\s/$.?#].[^\s]*$/.test(text) ||
-          getEmbedLink(text)?.type === "video")
-      ) {
-        const embeddable = this.insertEmbeddableElement({
-          sceneX,
-          sceneY,
-          link: normalizeLink(text),
-        });
-        if (embeddable) {
-          this.store.scheduleCapture();
-          this.setState({ selectedElementIds: { [embeddable.id]: true } });
-        }
-      }
-    }
   };
 
   /** @returns true if the file replaced the scene */
@@ -11234,6 +10594,10 @@ class App extends React.Component<AppProps, AppState> {
           });
           return;
         }
+        if ((await this.props.onBeforeSceneReplace?.()) === false) {
+          return false;
+        }
+
         // restore the fractional indices by mutating elements
         syncInvalidIndices(elements.concat(ret.data.elements));
 
@@ -11368,12 +10732,11 @@ class App extends React.Component<AppProps, AppState> {
         y: gridY,
         width: distance(pointerDownState.originInGrid.x, gridX),
         height: distance(pointerDownState.originInGrid.y, gridY),
-        // images and sticky notes are proportional by default — Shift frees
+        // images are proportional by default — Shift frees
         // them; every other shape is free by default and Shift constrains it
-        shouldMaintainAspectRatio:
-          isImageElement(newElement) || isStickyNoteElement(newElement)
-            ? !shouldMaintainAspectRatio(event)
-            : shouldMaintainAspectRatio(event),
+        shouldMaintainAspectRatio: isImageElement(newElement)
+          ? !shouldMaintainAspectRatio(event)
+          : shouldMaintainAspectRatio(event),
         shouldResizeFromCenter: shouldResizeFromCenter(event),
         zoom: this.state.zoom.value,
         scene: this.scene,
@@ -11413,7 +10776,6 @@ class App extends React.Component<AppProps, AppState> {
     // don't broadcast pointer updates (props.onPointerUpdate) when
     // non-interactive, unless the active tool stays user-driven via
     // `interaction.enabled.tools` — collaborators render e.g. a presenter's
-    // laser through these updates
     if (
       !this.isInteractionEnabled() &&
       !this.isToolSupported(this.state.activeTool.type)
@@ -11435,7 +10797,7 @@ class App extends React.Component<AppProps, AppState> {
     const pointer: CollaboratorPointer = {
       x: sceneX,
       y: sceneY,
-      tool: this.state.activeTool.type === "laser" ? "laser" : "pointer",
+      tool: "pointer",
     };
 
     this.props.onPointerUpdate?.({

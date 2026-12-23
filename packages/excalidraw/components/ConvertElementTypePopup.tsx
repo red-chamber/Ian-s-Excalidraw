@@ -691,7 +691,11 @@ const toCacheKey = (
 const filterGenericConvetibleElements = <T extends ExcalidrawElement>(
   elements: readonly T[],
 ) =>
-  elements.filter((element) => isConvertibleGenericType(element.type)) as Array<
+  elements.filter(
+    (element) =>
+      isConvertibleGenericType(element.type) &&
+      !(element.type === "rectangle" && element.table),
+  ) as Array<
     T extends NonDeletedExcalidrawElement
       ? NonDeleted<
           | ExcalidrawRectangleElement

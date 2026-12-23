@@ -3,9 +3,7 @@ import { pointFrom } from "@excalidraw/math";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  BUCKET_FILL_BACKGROUND_PICKS,
-  COLOR_PALETTE,
-  DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE,
+  DEFAULT_ELEMENT_PROPS,
   ARROW_TYPE,
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
@@ -27,10 +25,8 @@ import {
 
 import {
   canBecomePolygon,
-  normalizeStickyNote,
   getNonDeletedElements,
   isNonDeletedElement,
-  syncStickyNoteInk,
 } from "@excalidraw/element";
 
 import {
@@ -46,8 +42,6 @@ import { getArrowheadForPicker } from "@excalidraw/element";
 
 import {
   getBoundTextElement,
-  getBaseFontSize,
-  getBaseFontSizeUpdate,
   redrawTextBoundingBox,
 } from "@excalidraw/element";
 
@@ -57,20 +51,18 @@ import {
   isElbowArrow,
   isLinearElement,
   isLineElement,
-  isStickyNoteElement,
   isTextElement,
   isUsingAdaptiveRadius,
 } from "@excalidraw/element";
 
 import {
-  getColorTargetElement,
-  getColorUpdate,
   supportsIndependentBackground,
   applyTextStyle,
   hasFillStyle,
   hasFixedTextInk,
   hasStrokeColor,
   isShapeTextLabel,
+  isShapeTextContainer,
 } from "@excalidraw/element";
 
 import {
@@ -228,13 +220,7 @@ export const changeProperty = (
           "[NONDELETED][INVARIANT] changeProperty(): skipping deleted selected/editing element",
         );
       }
-      const nextElement = callback(element as NonDeletedExcalidrawElement);
-      // sticky notes keep their data invariants (never-transparent colors,
-      // solid fill, minimum size) whatever property was written; a no-op
-      // normalization returns the same object
-      return isStickyNoteElement(nextElement)
-        ? normalizeStickyNote(nextElement)
-        : nextElement;
+      return callback(element as NonDeletedExcalidrawElement);
     }
     return element;
   });
@@ -326,7 +312,6 @@ const changeFontSize = (
   clearLocalFontSize = false,
 ) => {
   const newFontSizes = new Set<number>();
-  const elementsMap = app.scene.getNonDeletedElementsMap();
 
   const updatedElements = changeProperty(
     elements,
@@ -338,7 +323,7 @@ const changeFontSize = (
         const container = app.scene.getContainerElement(oldElement);
 
         let newElement: ExcalidrawTextElement = newElementWith(oldElement, {
-          ...getBaseFontSizeUpdate(oldElement, newFontSize, elementsMap),
+          fontSize: newFontSize,
           ...(clearLocalFontSize &&
             clearLocalTextProperty(oldElement, "fontSize")),
         });
@@ -413,14 +398,10 @@ export const actionChangeStrokeColor = register<
     ) {
       return false;
     }
-    // resolved from the state the action runs against — never from the
-    // render-time closure of the memoized picker (see `resolveColorTarget`)
-    const target = resolveColorTarget(appState, elements, "strokeColor");
-    const elementsMap = arrayToMap(elements);
 
     const applyToAllText =
       appState.openSidebar?.name === ELEMENT_SELECTION_SIDEBAR;
-    const changed = { shapeText: false, otherStroke: false };
+    const changed = { shapeText: false, otherStroke: false, cardStroke: false };
     const updatedElements = changeProperty(
       elements,
       appState,
@@ -438,9 +419,21 @@ export const actionChangeStrokeColor = register<
           changed.shapeText = true;
         } else {
           changed.otherStroke = true;
+          changed.cardStroke ||= isShapeTextContainer(element);
         }
         return newElementWith(element, {
-          ...getColorUpdate(element, "strokeColor", color, elementsMap),
+          strokeColor: color,
+          ...(app.props.UIOptions.shapeTextOnly &&
+            supportsIndependentBackground(element) &&
+            element.opacity === 0 &&
+            !isTransparent(color) && {
+              opacity: DEFAULT_ELEMENT_PROPS.opacity,
+              backgroundOpacity:
+                element.backgroundOpacity ??
+                (isTransparent(element.backgroundColor)
+                  ? 100
+                  : element.opacity),
+            }),
           ...(applyToAllText &&
             isTextElement(element) &&
             clearLocalTextProperty(element, "color")),
@@ -449,13 +442,21 @@ export const actionChangeStrokeColor = register<
       !app.props.UIOptions.shapeTextOnly,
     );
     return {
-      elements: syncStickyNoteInk(updatedElements, elementsMap),
+      elements: updatedElements,
       appState: {
         ...appState,
         ...appStateUpdates,
         ...(!changed.shapeText || changed.otherStroke
-          ? getColorTargetAppStateUpdates(target, color)
+          ? getColorTargetAppStateUpdates("strokeColor", color)
           : {}),
+        ...(app.props.UIOptions.shapeTextOnly &&
+          (changed.cardStroke ||
+            (!app.scene.getSelectedElements(appState).length &&
+              ["rectangle", "diamond", "ellipse"].some(
+                (type) => type === appState.activeTool.type,
+              ))) && {
+            currentItemCardStrokeColor: color,
+          }),
         ...(changed.shapeText && {
           currentItemShapeTextColor: getDefaultShapeTextColor(
             appState.colorLibrary,
@@ -468,10 +469,8 @@ export const actionChangeStrokeColor = register<
   },
   PanelComponent: ({ elements, appState, updateData, app }) => {
     const { stylesPanelMode } = getStylesPanelInfo(app);
-    const target = resolveColorTarget(appState, elements, "strokeColor");
-    // a note has no stroke: its "stroke" is the ink of its text and footer
-    const label =
-      target.kind === "sticky" ? t("labels.textColor") : t("labels.stroke");
+    const target = resolveColorTarget("strokeColor");
+    const label = t("labels.stroke");
 
     return (
       <>
@@ -480,7 +479,6 @@ export const actionChangeStrokeColor = register<
           topPicks={target.topPicks}
           palette={target.palette}
           customizableTopPicks={target.customizableTopPicks}
-          excludedColors={target.excludedColors}
           type="elementStroke"
           label={label}
           color={getFormValue(
@@ -488,7 +486,7 @@ export const actionChangeStrokeColor = register<
             app,
             (element) => element.strokeColor,
             true,
-            (hasSelection) => (!hasSelection ? target.currentValue : null),
+            (hasSelection) => (!hasSelection ? appState[target.key] : null),
           )}
           onChange={(color) => updateData({ color })}
           elements={elements}
@@ -517,7 +515,6 @@ export const actionChangeBackgroundColor = register<
     if (!canUseLibraryColor(appState.colorLibrary, color)) {
       return false;
     }
-    const target = resolveColorTarget(appState, elements, "backgroundColor");
     const elementsMap = arrayToMap(elements);
 
     let nextElements;
@@ -545,9 +542,9 @@ export const actionChangeBackgroundColor = register<
     } else {
       nextElements = changeProperty(elements, appState, (el) =>
         // a note's label passes the pick on to the note (below)
-        getColorTargetElement(el, "backgroundColor", elementsMap) === el
+        el === el
           ? newElementWith(el, {
-              ...getColorUpdate(el, "backgroundColor", color, elementsMap),
+              backgroundColor: color,
               ...(app.props.UIOptions.shapeTextOnly &&
               supportsIndependentBackground(el) &&
               el.backgroundOpacity === undefined &&
@@ -563,16 +560,11 @@ export const actionChangeBackgroundColor = register<
       const editingText =
         appState.editingTextElement &&
         elementsMap.get(appState.editingTextElement.id);
-      const editingTarget =
-        editingText &&
-        getColorTargetElement(editingText, "backgroundColor", elementsMap);
+      const editingTarget = editingText && editingText;
       if (editingTarget && editingTarget !== editingText) {
         nextElements = nextElements.map((el) =>
           el.id === editingTarget.id
-            ? newElementWith(
-                el,
-                getColorUpdate(el, "backgroundColor", color, elementsMap),
-              )
+            ? newElementWith(el, { backgroundColor: color })
             : el,
         );
       }
@@ -583,14 +575,14 @@ export const actionChangeBackgroundColor = register<
       appState: {
         ...appState,
         ...appStateUpdates,
-        ...getColorTargetAppStateUpdates(target, color),
+        ...getColorTargetAppStateUpdates("backgroundColor", color),
       },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     };
   },
   PanelComponent: ({ elements, appState, updateData, app }) => {
     const { stylesPanelMode } = getStylesPanelInfo(app);
-    const target = resolveColorTarget(appState, elements, "backgroundColor");
+    const target = resolveColorTarget("backgroundColor");
     // while editing a note's label the picker shows and sets the note's fill
     const elementsMap = app.scene.getNonDeletedElementsMap();
 
@@ -603,81 +595,16 @@ export const actionChangeBackgroundColor = register<
           topPicks={target.topPicks}
           palette={target.palette}
           customizableTopPicks={target.customizableTopPicks}
-          excludedColors={target.excludedColors}
           type="elementBackground"
           label={t("labels.background")}
           color={getFormValue(
             elements,
             app,
-            (element) =>
-              getColorTargetElement(element, "backgroundColor", elementsMap)
-                .backgroundColor,
+            (element) => element.backgroundColor,
             true,
-            (hasSelection) => (!hasSelection ? target.currentValue : null),
+            (hasSelection) => (!hasSelection ? appState[target.key] : null),
           )}
           onChange={(color) => updateData({ color })}
-          elements={elements}
-          appState={appState}
-          updateData={updateData}
-        />
-      </>
-    );
-  },
-});
-
-export const actionChangeBucketFillBackgroundColor = register<
-  Pick<AppState, "currentItemBackgroundColor">
->({
-  name: "changeBucketFillBackgroundColor",
-  label: "labels.changeBackground",
-  trackEvent: false,
-  // the bucket fill tool has no element to mutate; it shares
-  // `currentItemBackgroundColor` but hides `transparent` (an invisible fill
-  // would be a no-op) and shows the effective fallback color instead
-  perform: (elements, appState, value) => {
-    if (
-      value?.currentItemBackgroundColor &&
-      !canUseLibraryColor(
-        appState.colorLibrary,
-        value.currentItemBackgroundColor,
-      )
-    ) {
-      return false;
-    }
-    return {
-      appState: {
-        ...appState,
-        ...value,
-      },
-      captureUpdate: CaptureUpdateAction.EVENTUALLY,
-    };
-  },
-  PanelComponent: ({ elements, appState, updateData, app }) => {
-    const { stylesPanelMode } = getStylesPanelInfo(app);
-
-    return (
-      <>
-        {stylesPanelMode === "full" && (
-          <h3 aria-hidden="true">{t("labels.background")}</h3>
-        )}
-        <ColorPicker
-          topPicks={BUCKET_FILL_BACKGROUND_PICKS}
-          palette={DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE}
-          // hidden rather than removed from the palette so the remaining
-          // colors keep their usual hotkeys (w for white etc.)
-          excludedColors={[COLOR_PALETTE.transparent]}
-          // customized independently of the background picker's picks even
-          // though both drive `currentItemBackgroundColor` — the bucket
-          // strip's defaults and use case differ (no transparent)
-          customizableTopPicks="bucketFill"
-          type="elementBackground"
-          label={t("labels.background")}
-          color={app.bucketFill.getBucketFillBackgroundColor(
-            appState.currentItemBackgroundColor,
-          )}
-          onChange={(color) =>
-            updateData({ currentItemBackgroundColor: color })
-          }
           elements={elements}
           appState={appState}
           updateData={updateData}
@@ -1061,7 +988,14 @@ export const actionChangeOpacity = register<ExcalidrawElement["opacity"]>({
           }),
         !app.props.UIOptions.shapeTextOnly,
       ),
-      appState: { ...appState, currentItemOpacity: value },
+      appState: {
+        ...appState,
+        // Hiding a selected object's stroke must not make new objects invisible.
+        currentItemOpacity:
+          app.props.UIOptions.shapeTextOnly && value === 0
+            ? appState.currentItemOpacity || DEFAULT_ELEMENT_PROPS.opacity
+            : value,
+      },
       captureUpdate: CaptureUpdateAction.IMMEDIATELY,
     };
   },
@@ -1169,14 +1103,14 @@ export const actionChangeFontSize = register<ExcalidrawTextElement["fontSize"]>(
                 (element) => {
                   const elementsMap = app.scene.getNonDeletedElementsMap();
                   if (isTextElement(element)) {
-                    return getBaseFontSize(element, elementsMap);
+                    return element.fontSize;
                   }
                   const boundTextElement = getBoundTextElement(
                     element,
                     elementsMap,
                   );
                   if (boundTextElement) {
-                    return getBaseFontSize(boundTextElement, elementsMap);
+                    return boundTextElement.fontSize;
                   }
                   return null;
                 },
@@ -1229,8 +1163,7 @@ export const actionDecreaseFontSize = register({
       Math.round(
         // get previous value before relative increase (doesn't work fully
         // due to rounding and float precision issues)
-        (1 / (1 + FONT_SIZE_RELATIVE_INCREASE_STEP)) *
-          getBaseFontSize(element, app.scene.getNonDeletedElementsMap()),
+        (1 / (1 + FONT_SIZE_RELATIVE_INCREASE_STEP)) * element.fontSize,
       ),
     );
   },
@@ -1252,10 +1185,7 @@ export const actionIncreaseFontSize = register({
   predicate: (elements, appState, _, app) => isSomeTextSelected(appState, app),
   perform: (elements, appState, value, app) => {
     return changeFontSize(elements, appState, app, (element) =>
-      Math.round(
-        getBaseFontSize(element, app.scene.getNonDeletedElementsMap()) *
-          (1 + FONT_SIZE_RELATIVE_INCREASE_STEP),
-      ),
+      Math.round(element.fontSize * (1 + FONT_SIZE_RELATIVE_INCREASE_STEP)),
     );
   },
   keyTest: (event) => {
@@ -1296,8 +1226,7 @@ type ChangeFontFamilyData = Partial<
 /**
  * What a font preview changes: the font of a text, and the layout which
  * follows from it - of the text, and of its container. See
- * `redrawTextBoundingBox`; a sticky note also fits its label's font size and
- * keeps a base height.
+ * `redrawTextBoundingBox`.
  */
 const FONT_PREVIEW_GEOMETRY_KEYS = ["x", "y", "width", "height"] as const;
 const FONT_PREVIEW_CONTAINER_KEYS = [
@@ -1309,7 +1238,6 @@ const FONT_PREVIEW_TEXT_KEYS = [
   ...FONT_PREVIEW_FONT_KEYS,
   "text",
   "fontSize",
-  "baseFontSize",
   ...FONT_PREVIEW_GEOMETRY_KEYS,
 ] as const;
 

@@ -110,17 +110,8 @@ export type ExcalidrawSelectionElement = _ExcalidrawElementBase & {
 
 export type ExcalidrawRectangleElement = _ExcalidrawElementBase & {
   type: "rectangle";
+  table?: import("./table").TableData;
 };
-
-export type ExcalidrawStickyNoteElement = _ExcalidrawElementBase &
-  Readonly<{
-    type: "stickynote";
-    /**
-     * The height the user set, from which the layout derives `height`: the
-     * note grows above it to fit its label and never shrinks below it
-     */
-    baseHeight: number;
-  }>;
 
 export type ExcalidrawDiamondElement = _ExcalidrawElementBase & {
   type: "diamond";
@@ -157,11 +148,6 @@ export type ExcalidrawEllipseArcElement = ExcalidrawEllipseElement & {
   arc: EllipseArc;
 };
 
-export type ExcalidrawEmbeddableElement = _ExcalidrawElementBase &
-  Readonly<{
-    type: "embeddable";
-  }>;
-
 export type MagicGenerationData =
   | {
       status: "pending";
@@ -179,19 +165,6 @@ export type ExcalidrawIframeElement = _ExcalidrawElementBase &
     // TODO move later to AI-specific frame
     customData?: { generationData?: MagicGenerationData };
   }>;
-
-export type ExcalidrawIframeLikeElement =
-  | ExcalidrawIframeElement
-  | ExcalidrawEmbeddableElement;
-
-export type IframeData = {
-  intrinsicSize: { w: number; h: number };
-  error?: Error;
-  sandbox?: { allowSameOrigin?: boolean };
-} & (
-  | { type: "video" | "generic"; link: string }
-  | { type: "document"; srcdoc: (theme: Theme) => string }
-);
 
 export type ImageCrop = {
   x: number;
@@ -244,19 +217,16 @@ export type ExcalidrawGenericElement =
 
 export type ExcalidrawFlowchartNodeElement =
   | ExcalidrawRectangleElement
-  | ExcalidrawStickyNoteElement
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement;
 
 export type ExcalidrawRectanguloidElement =
   | ExcalidrawRectangleElement
-  | ExcalidrawStickyNoteElement
   | ExcalidrawImageElement
   | ExcalidrawTextElement
   | ExcalidrawFreeDrawElement
-  | ExcalidrawIframeLikeElement
+  | ExcalidrawIframeElement
   | ExcalidrawFrameLikeElement
-  | ExcalidrawEmbeddableElement
   | ExcalidrawSelectionElement;
 
 /**
@@ -266,7 +236,6 @@ export type ExcalidrawRectanguloidElement =
  */
 export type ExcalidrawElement =
   | ExcalidrawGenericElement
-  | ExcalidrawStickyNoteElement
   | ExcalidrawTextElement
   | ExcalidrawLinearElement
   | ExcalidrawArrowElement
@@ -274,8 +243,7 @@ export type ExcalidrawElement =
   | ExcalidrawImageElement
   | ExcalidrawFrameElement
   | ExcalidrawMagicFrameElement
-  | ExcalidrawIframeElement
-  | ExcalidrawEmbeddableElement;
+  | ExcalidrawIframeElement;
 
 export type ExcalidrawNonSelectionElement = Exclude<
   ExcalidrawElement,
@@ -299,15 +267,6 @@ export type ExcalidrawTextElement = _ExcalidrawElementBase &
     type: "text";
     fontSize: number;
     fontFamily: FontFamily;
-    /**
-     * The font size the user picked, from which the layout derives `fontSize`.
-     * Today only sticky note labels have one: the auto-fit shrinks below it
-     * and never above it (compare `baseHeight`, which the note grows above).
-     * `null` for every other text. Read it through `getBaseFontSize` —
-     * generic binding repair can detach a label without clearing this, so
-     * the container decides its meaning.
-     */
-    baseFontSize: number | null;
     text: string;
     textAlign: TextAlign;
     verticalAlign: VerticalAlign;
@@ -338,19 +297,16 @@ export type ExcalidrawTextElement = _ExcalidrawElementBase &
 
 export type ExcalidrawBindableElement =
   | ExcalidrawRectangleElement
-  | ExcalidrawStickyNoteElement
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement
   | ExcalidrawTextElement
   | ExcalidrawImageElement
   | ExcalidrawIframeElement
-  | ExcalidrawEmbeddableElement
   | ExcalidrawFrameElement
   | ExcalidrawMagicFrameElement;
 
 export type ExcalidrawTextContainer =
   | ExcalidrawRectangleElement
-  | ExcalidrawStickyNoteElement
   | ExcalidrawDiamondElement
   | ExcalidrawEllipseElement
   | ExcalidrawArrowElement;
@@ -595,14 +551,8 @@ export type ToolType =
   | "text"
   | "image"
   | "eraser"
-  | "hand"
   | "frame"
-  | "magicframe"
-  | "stickynote"
-  | "embeddable"
-  | "laser"
-  | "autoshape"
-  | "bucketfill";
+  | "magicframe";
 
 export type ElementOrToolType = ExcalidrawElementType | ToolType | "custom";
 
@@ -619,11 +569,6 @@ export type FrameNameBounds = {
   width: number;
   height: number;
 };
-
-export type EmbedsValidationStatus = Map<
-  ExcalidrawIframeLikeElement["id"],
-  boolean
->;
 
 export type PendingExcalidrawElements = NonDeletedExcalidrawElement[];
 
@@ -648,12 +593,10 @@ export type ElementShapes = {
   ellipse: Drawable;
   diamond: Drawable;
   iframe: Drawable;
-  embeddable: Drawable;
   freedraw: (Drawable | SVGPathString)[];
   arrow: Drawable[];
   line: Drawable[];
   text: null;
-  stickynote: null;
   image: null;
   frame: null;
   magicframe: null;
@@ -716,7 +659,7 @@ export interface ElementsState {
   activeTool: {
     /**
      * indicates a previous tool we should revert back to if we deselect the
-     * currently active tool. At the moment applies to `eraser` and `hand` tool.
+     * currently active tool. At the moment applies to the eraser tool.
      */
     lastActiveTool: ActiveTool | null;
     locked: boolean;
@@ -781,14 +724,6 @@ export type ImageCache = Map<
   }
 >;
 
-/** host-supplied validation of embeddable URLs (the `validateEmbeddable` prop) */
-export type EmbeddableValidator =
-  | boolean
-  | string[]
-  | RegExp
-  | RegExp[]
-  | ((link: string) => boolean | undefined);
-
 /** host-supplied element link generator (the `generateLinkForSelection` prop) */
 export type GenerateLinkForSelection = (
   id: string,
@@ -851,7 +786,6 @@ export type StaticCanvasRenderConfig = {
    CSS filters), and we disable render optimizations for best output */
   isExporting: boolean;
   abbreviateText?: boolean;
-  embedsValidationStatus: EmbedsValidationStatus;
   elementsPendingErasure: ElementsPendingErasure;
   pendingFlowchartNodes: PendingExcalidrawElements | null;
   theme: ElementsState["theme"];

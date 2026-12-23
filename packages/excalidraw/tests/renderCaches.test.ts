@@ -96,7 +96,6 @@ const makeConfig = (
       renderGrid: false,
       renderLinks: true,
       isExporting: false,
-      embedsValidationStatus: new Map(),
       elementsPendingErasure: new Set(),
       pendingFlowchartNodes: null,
       theme: appState.theme,

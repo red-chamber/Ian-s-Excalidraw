@@ -277,9 +277,8 @@ const getRelevantAppStateProps = (
   isRotating: appState.isRotating,
   elementsToHighlight: appState.elementsToHighlight,
   collaborators: appState.collaborators, // Necessary for collab. sessions
-  activeEmbeddable: appState.activeEmbeddable,
+  activeIframe: appState.activeIframe,
   snapLines: appState.snapLines,
-  zenModeEnabled: appState.zenModeEnabled,
   editingTextElement: appState.editingTextElement,
   isCropping: appState.isCropping,
   croppingElementId: appState.croppingElementId,

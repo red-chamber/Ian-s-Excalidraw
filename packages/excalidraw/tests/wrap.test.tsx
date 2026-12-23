@@ -14,10 +14,7 @@ import type {
 } from "@excalidraw/element/types";
 
 import { actionWrapSelectionInFrame } from "../actions/actionFrame";
-import {
-  actionChangeFontSize,
-  actionChangeStrokeColor,
-} from "../actions/actionProperties";
+import { actionChangeFontSize } from "../actions/actionProperties";
 import { Excalidraw } from "../index";
 
 import { API } from "./helpers/api";
@@ -340,37 +337,6 @@ describe("wrap (w)", () => {
     pressW();
 
     expect(h.state.selectedLinearElement).toBe(null);
-  });
-
-  it("binds a note's label back with its new font size and color", () => {
-    const note = API.createElement({ type: "stickynote", id: "note" });
-    const text = API.createElement({
-      type: "text",
-      id: "text",
-      text: "note",
-      fontSize: 20,
-    });
-    API.setElements([note, text]);
-    API.setSelectedElements([note, text]);
-    pressW();
-    expect(getElement<ExcalidrawTextElement>("text").baseFontSize).toBe(20);
-
-    API.setSelectedElements([getElement("note")]);
-    pressW();
-    act(() => {
-      h.app.actionManager.executeAction(actionChangeFontSize, "ui", 36);
-      h.app.actionManager.executeAction(actionChangeStrokeColor, "ui", {
-        color: COLOR_PALETTE.red[4],
-      });
-    });
-    pressW();
-
-    expect(getElement<ExcalidrawTextElement>("text")).toMatchObject({
-      containerId: "note",
-      baseFontSize: 36,
-      strokeColor: COLOR_PALETTE.red[4],
-    });
-    expect(getElement("note").strokeColor).toBe(COLOR_PALETTE.red[4]);
   });
 
   it("forgets the container it made once the selection changed", () => {

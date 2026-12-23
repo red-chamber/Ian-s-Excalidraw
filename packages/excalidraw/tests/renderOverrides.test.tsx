@@ -583,7 +583,6 @@ describe("render override geometry", () => {
       scale: 1,
       renderEnvironment,
       canvasBackgroundColor: "#fff",
-      embedsValidationStatus: new Map(),
       elementsPendingErasure: new Set(),
       pendingFlowchartNodes: null,
       theme: "light",
@@ -950,7 +949,7 @@ describe("render override geometry", () => {
     },
   );
 
-  it.each(["arrow", "rectangle", "ellipse", "diamond", "stickynote"] as const)(
+  it.each(["arrow", "rectangle", "ellipse", "diamond"] as const)(
     "moves a %s label with its container while keeping label opacity independent",
     (type) => {
       const frame = API.createElement({
@@ -1112,27 +1111,28 @@ describe("render override geometry", () => {
     ).toBe(0.25);
   });
 
-  it("gives a synthetic embed label its owner's overrides and frame", () => {
+  it("preserves the frame and render overrides when exporting an iframe placeholder", () => {
     const frame = API.createElement({
       type: "frame",
       id: "frame",
       width: 500,
       height: 500,
     });
-    const embed = API.createElement({
-      type: "embeddable",
-      id: "embed",
+    const iframe = API.createElement({
+      type: "iframe",
+      id: "generated-iframe",
       width: 200,
       height: 100,
       frameId: frame.id,
     });
-    const { draw } = setup([embed, frame]);
+    const { draw, renderConfig } = setup([iframe, frame]);
+    renderConfig.isExporting = true;
     const renderElement = vi.spyOn(Element, "renderElement");
-    draw(new Map([[embed.id, { opacity: 0, offset: { x: 20, y: 0 } }]]));
+    draw(new Map([[iframe.id, { opacity: 0, offset: { x: 20, y: 0 } }]]));
     const label = renderElement.mock.calls.find(
       ([element]) => element.type === "text",
     )?.[0];
-    expect(label).toMatchObject({ id: embed.id, frameId: frame.id });
+    expect(label).toMatchObject({ id: iframe.id, frameId: frame.id });
   });
 
   it.each([

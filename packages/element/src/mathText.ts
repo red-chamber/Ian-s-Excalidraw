@@ -1,4 +1,6 @@
 import { getMathSpans } from "./mathSpans";
+import { getTextHeadings } from "./textHeadings";
+import { applyTextStyle } from "./textStyles";
 
 import type { MathVector } from "./mathEngine";
 import type { TextStyle, TextStyleRange } from "./textStyles";
@@ -86,13 +88,25 @@ export const layoutMathText = (
   lineHeight: number,
   maxWidth: number,
   measure: (text: string, style?: TextStyle) => number,
-  styles: readonly TextStyleRange[] = [],
+  localStyles: readonly TextStyleRange[] = [],
 ): MathTextLayout | null => {
   const spans = engine && source.includes("$") ? getMathSpans(source) : [];
-  if (!spans.length && !styles.length) {
+  const headings = getTextHeadings(source);
+  if (!spans.length && !localStyles.length && !headings.length) {
     return null;
   }
 
+  const styles = headings.reduce(
+    (ranges, heading) =>
+      applyTextStyle(ranges, heading.contentFrom, heading.to, {
+        fontSize: fontSize * heading.scale,
+        bold: true,
+      }),
+    localStyles,
+  );
+  const headingPrefixes = new Map(
+    headings.map(({ from, contentFrom }) => [from, contentFrom]),
+  );
   const lines: MathTextLine[] = [];
   const wrapped: string[] = [];
   let runs: MathTextRun[] = [];
@@ -202,6 +216,7 @@ export const layoutMathText = (
       }
       const end = start + part.length;
       const origin = start;
+      start = Math.min(end, headingPrefixes.get(start) ?? start);
       while (start < end) {
         while (styles[styleIndex] && styles[styleIndex].to <= start) {
           styleIndex++;
@@ -220,6 +235,7 @@ export const layoutMathText = (
   };
 
   let offset = 0;
+  let headingIndex = 0;
   for (const span of spans) {
     appendText(source.slice(offset, span.from), offset);
     const raw = source.slice(span.from, span.to);
@@ -232,7 +248,16 @@ export const layoutMathText = (
       continue;
     }
     usedMath = true;
-    const scale = Math.min(fontSize / 1000, maxWidth / vector.viewBox[2]);
+    while (headings[headingIndex]?.to <= span.from) {
+      headingIndex++;
+    }
+    const heading = headings[headingIndex];
+    const headingScale =
+      heading && heading.contentFrom <= span.from ? heading.scale : 1;
+    const scale = Math.min(
+      (fontSize * headingScale) / 1000,
+      maxWidth / vector.viewBox[2],
+    );
     const mathWidth = vector.viewBox[2] * scale;
     if (
       (span.display && (runs.length || text.trim())) ||

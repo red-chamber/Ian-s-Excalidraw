@@ -11,6 +11,7 @@ import {
 import { getRenderEnvironment } from "./renderEnvironment";
 import { isMathTextReady, layoutMathText } from "./mathText";
 import { getStyledTextFont } from "./textStyles";
+import { hasTextHeadings } from "./textHeadings";
 
 import type { MathTextLayout } from "./mathText";
 
@@ -32,9 +33,17 @@ export const measureText = (
     Infinity,
     env,
   );
-  if (math) {
-    return { width: math.width, height: math.height };
-  }
+  return math
+    ? { width: math.width, height: math.height }
+    : measurePlainText(text, font, lineHeight, env);
+};
+
+export const measurePlainText = (
+  text: string,
+  font: FontString,
+  lineHeight: ExcalidrawTextElement["lineHeight"],
+  env?: RenderEnvironment,
+) => {
   const _text = text
     .split("\n")
     // replace empty lines with single space because leading/trailing empty
@@ -61,7 +70,11 @@ export const measureMathText = (
   styles?: readonly TextStyleRange[],
 ) => {
   const mathReady = isMathTextReady();
-  if (!styles?.length && (!mathReady || !text.includes("$"))) {
+  if (
+    !styles?.length &&
+    !hasTextHeadings(text) &&
+    (!mathReady || !text.includes("$"))
+  ) {
     return null;
   }
   const environment = getRenderEnvironment(env);
@@ -103,14 +116,16 @@ export const measureTextElementRuns = (
   env?: RenderEnvironment,
   text = element.originalText,
 ) =>
-  measureMathText(
-    text,
-    getFontString(element),
-    getLineHeightInPx(element.fontSize, element.lineHeight),
-    maxWidth,
-    env,
-    element.textStyles,
-  );
+  element.customData?.frameTitle === true
+    ? null
+    : measureMathText(
+        text,
+        getFontString(element),
+        getLineHeightInPx(element.fontSize, element.lineHeight),
+        maxWidth,
+        env,
+        element.textStyles,
+      );
 
 const DUMMY_TEXT = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".toLocaleUpperCase();
 

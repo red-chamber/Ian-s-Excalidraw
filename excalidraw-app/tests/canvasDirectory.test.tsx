@@ -10,7 +10,10 @@ import {
 } from "@excalidraw/excalidraw/tests/test-utils";
 
 import ExcalidrawApp from "../App";
+import { STORAGE_KEYS } from "../app_constants";
+import { CANVAS_AUTOSAVE_INTERVAL } from "../useCanvasDirectory";
 
+beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
 
 it("saves to the open directory file from the button and Ctrl+S while editing text", async () => {
@@ -30,6 +33,11 @@ it("saves to the open directory file from the button and Ctrl+S while editing te
   const invoke = vi.fn(
     async (command: string, args?: Record<string, string>) => {
       switch (command) {
+        case "read_directory_drafts":
+          return [];
+        case "write_directory_draft":
+        case "remove_directory_draft":
+          return undefined;
         case "list_directory_canvases":
           return [...contents.keys()];
         case "read_directory_canvas":
@@ -58,7 +66,7 @@ it("saves to the open directory file from the button and Ctrl+S while editing te
   fireEvent.click(directory.getByRole("button", { name: "Current" }));
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
-  expect(write).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
   expect(JSON.parse(contents.get(boardName)!)).toMatchObject({
     type: "excalidraw",
     elements: [],
@@ -93,7 +101,7 @@ it("saves to the open directory file from the button and Ctrl+S while editing te
   expect(
     fireEvent.keyDown(editor, { key: "s", [KEYS.CTRL_OR_CMD]: true }),
   ).toBe(false);
-  expect(write).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
   const saved = JSON.parse(contents.get(boardName)!);
   expect(saved.elements).toEqual(
     expect.arrayContaining([
@@ -108,11 +116,17 @@ it("saves to the open directory file from the button and Ctrl+S while editing te
   expect(contents.get("Other.excalidraw")).toBe("");
 });
 
-it("opens a newly discovered blank file and writes a regular scene when edited", async () => {
+it("overwrites a newly opened blank file on the three-minute timer", async () => {
+  const setIntervalSpy = vi.spyOn(window, "setInterval");
   const contents = new Map<string, string>();
   const invoke = vi.fn(
     async (command: string, args?: Record<string, string>) => {
       switch (command) {
+        case "read_directory_drafts":
+          return [];
+        case "write_directory_draft":
+        case "remove_directory_draft":
+          return undefined;
         case "list_directory_canvases":
           return [...contents.keys()];
         case "read_directory_canvas":
@@ -160,6 +174,13 @@ it("opens a newly discovered blank file and writes a regular scene when edited",
     height: 80,
   });
   API.setElements([added]);
+  expect(contents.get("Blank.excalidraw")).toBe("");
+  const autosaveTick = setIntervalSpy.mock.calls.find(
+    ([, interval]) => interval === 180_000,
+  )?.[0];
+  expect(CANVAS_AUTOSAVE_INTERVAL).toBe(180_000);
+  expect(typeof autosaveTick).toBe("function");
+  act(() => (autosaveTick as () => void)());
   await waitFor(
     () =>
       expect(invoke).toHaveBeenCalledWith("write_directory_canvas", {
@@ -190,6 +211,7 @@ it("opens a newly discovered blank file and writes a regular scene when edited",
     expect(contents.get("Broken.excalidraw")).toBe("{broken");
   } finally {
     expectedError.mockRestore();
+    setIntervalSpy.mockRestore();
   }
 });
 
@@ -227,6 +249,11 @@ it("saves to the previous directory file and restores deleted and missing colors
   const invoke = vi.fn(
     async (command: string, args?: Record<string, string>) => {
       switch (command) {
+        case "read_directory_drafts":
+          return [];
+        case "write_directory_draft":
+        case "remove_directory_draft":
+          return undefined;
         case "list_directory_canvases":
           return [...contents.keys()];
         case "read_directory_canvas":
@@ -243,6 +270,11 @@ it("saves to the previous directory file and restores deleted and missing colors
     minimize: vi.fn(async () => undefined),
     toggleMaximize: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined),
+    destroy: vi.fn(async () => undefined),
+    onCloseRequested: vi.fn(
+      async (_handler: (event: { preventDefault(): void }) => Promise<void>) =>
+        () => {},
+    ),
   };
   vi.stubGlobal("__TAURI__", {
     core: { invoke },
@@ -318,7 +350,94 @@ it("saves to the previous directory file and restores deleted and missing colors
   act(() =>
     API.updateElement(window.h.app.scene.getElement(second.id)!, { x: 72 }),
   );
-  fireEvent.click(controls.getByRole("button", { name: "Close window" }));
-  await waitFor(() => expect(desktopWindow.close).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(desktopWindow.onCloseRequested).toHaveBeenCalled(),
+  );
+  const [requestClose] = desktopWindow.onCloseRequested.mock.lastCall!;
+  const event = { preventDefault: vi.fn() };
+  await act(() => requestClose(event));
+  expect(event.preventDefault).toHaveBeenCalledTimes(1);
+  expect(desktopWindow.destroy).toHaveBeenCalledTimes(1);
   expect(JSON.parse(contents.get("Second.excalidraw")!).elements[0].x).toBe(72);
+  expect(desktopWindow.close).not.toHaveBeenCalled();
+});
+
+it("opens the bound file from disk on startup and queues a second manual save", async () => {
+  const name = "Resumed.excalidraw";
+  const original = API.createElement({ type: "rectangle", x: 20, y: 20 });
+  const edited = { ...original, x: 40, version: original.version + 1 };
+  const contents = JSON.stringify({
+    type: "excalidraw",
+    version: 2,
+    elements: [original],
+    appState: {},
+    files: {},
+  });
+  localStorage.setItem(
+    STORAGE_KEYS.LOCAL_STORAGE_ELEMENTS,
+    JSON.stringify([edited]),
+  );
+  localStorage.setItem(
+    STORAGE_KEYS.LOCAL_STORAGE_APP_STATE,
+    JSON.stringify({ name: "Resumed" }),
+  );
+  localStorage.setItem(
+    STORAGE_KEYS.DIRECTORY_CANVAS,
+    JSON.stringify({ name, revision: "initial", schema: 2 }),
+  );
+  let finishFirst!: (revision: string) => void;
+  const firstWrite = new Promise<string>((resolve) => {
+    finishFirst = resolve;
+  });
+  const write = vi
+    .fn(async (_args: Record<string, string>) => "final")
+    .mockImplementationOnce(() => firstWrite);
+  vi.stubGlobal("__TAURI__", {
+    core: {
+      invoke: async (command: string, args?: Record<string, string>) => {
+        switch (command) {
+          case "read_directory_drafts":
+          return [];
+        case "write_directory_draft":
+        case "remove_directory_draft":
+          return undefined;
+        case "list_directory_canvases":
+            return [name];
+          case "read_directory_canvas":
+            return [contents, "initial"];
+          case "write_directory_canvas":
+            return write(args!);
+          default:
+            throw new Error(command);
+        }
+      },
+    },
+  });
+
+  await render(<ExcalidrawApp />);
+  const panel = within(
+    screen.getByRole("complementary", { name: "Directory" }),
+  );
+  fireEvent.click(panel.getByRole("button", { name: "Expand directory" }));
+  const button = await panel.findByRole("button", { name: "Save canvas" });
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(localStorage.getItem(STORAGE_KEYS.DIRECTORY_CANVAS)).toContain(name);
+  expect(window.h.app.scene.getElement(original.id)?.x).toBe(20);
+  act(() =>
+    API.updateElement(window.h.app.scene.getElement(original.id)!, { x: 40 }),
+  );
+  fireEvent.click(button);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(write.mock.calls[0][0].contents).elements[0].x).toBe(40);
+  expect(button).toBeEnabled();
+
+  act(() =>
+    API.updateElement(window.h.app.scene.getElement(original.id)!, { x: 75 }),
+  );
+  fireEvent.keyDown(button, { key: "s", [KEYS.CTRL_OR_CMD]: true });
+  expect(write).toHaveBeenCalledTimes(1);
+  await act(async () => finishFirst("second revision"));
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+  expect(write.mock.calls[1][0].expectedRevision).toBe("second revision");
+  expect(JSON.parse(write.mock.calls[1][0].contents).elements[0].x).toBe(75);
 });

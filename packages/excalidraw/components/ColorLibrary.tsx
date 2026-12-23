@@ -174,12 +174,6 @@ export const ColorLibraryPanel = () => {
                 currentItemStrokeColor: availableInk(
                   state.currentItemStrokeColor,
                 ),
-                currentItemStickynoteStrokeColor: availableInk(
-                  state.currentItemStickynoteStrokeColor,
-                ),
-                currentItemStickynoteBackgroundColor: availableInk(
-                  state.currentItemStickynoteBackgroundColor,
-                ),
                 currentItemBackgroundColor: resolveLibraryColor(
                   colorLibrary,
                   state.currentItemBackgroundColor,

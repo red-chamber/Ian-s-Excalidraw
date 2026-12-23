@@ -1,5 +1,4 @@
 import clsx from "clsx";
-import { useEffect, useState } from "react";
 
 import { KEYS, capitalizeString } from "@excalidraw/common";
 
@@ -10,39 +9,27 @@ import { t } from "../i18n";
 import { getShortcutKey } from "../shortcut";
 
 import { IconButton } from "./IconButton";
-import { ToolPopover } from "./ToolPopover";
 import {
-  SelectionIcon,
   RectangleIcon,
   DiamondIcon,
   EllipseIcon,
   ArrowIcon,
   LineIcon,
   FreedrawIcon,
-  drawShapeToolIcon,
   TextIcon,
   ImageIcon,
   EraserIcon,
-  laserPointerToolIcon,
-  bucketFillIcon,
   LassoIcon,
-  handIcon,
   frameToolIcon,
-  EmbedIcon,
-  stickyNoteToolIcon,
   MagicIcon,
   mermaidLogoIcon,
+  TableIcon,
 } from "./icons";
 
 import { isToolButtonDisabled } from "./toolButtons";
 
 import type { CustomizableToolbarTool } from "../toolbarPreferences";
-import type {
-  AppClassProperties,
-  AppState,
-  ToolType,
-  UIAppState,
-} from "../types";
+import type { AppClassProperties, ToolType, UIAppState } from "../types";
 
 export type ToolConfig = {
   icon: React.ReactNode;
@@ -71,17 +58,6 @@ const defineTools = <T extends Record<string, ToolConfig>>(tools: T) =>
  * decide which tools get their own buttons and which go in More tools.
  */
 export const TOOLS = defineTools({
-  hand: {
-    icon: handIcon,
-    letterKey: KEYS.H,
-    toggle: true,
-  },
-  selection: {
-    icon: SelectionIcon,
-    letterKey: KEYS.V,
-    numericKey: KEYS["1"],
-    fillable: true,
-  },
   rectangle: {
     icon: RectangleIcon,
     letterKey: KEYS.R,
@@ -122,10 +98,6 @@ export const TOOLS = defineTools({
     letterKey: KEYS.T,
     numericKey: KEYS["8"],
   },
-  stickynote: {
-    icon: stickyNoteToolIcon,
-    letterKey: KEYS.N,
-  },
   image: {
     icon: ImageIcon,
     numericKey: KEYS["9"],
@@ -139,23 +111,6 @@ export const TOOLS = defineTools({
   frame: {
     icon: frameToolIcon,
     letterKey: KEYS.F,
-  },
-  autoshape: {
-    icon: drawShapeToolIcon,
-    letterKey: KEYS.X,
-    shiftKey: true,
-    fillable: false,
-  },
-  embeddable: {
-    icon: EmbedIcon,
-  },
-  laser: {
-    icon: laserPointerToolIcon,
-    letterKey: KEYS.K,
-  },
-  bucketfill: {
-    icon: bucketFillIcon,
-    letterKey: KEYS.B,
   },
   lasso: {
     icon: LassoIcon,
@@ -173,6 +128,8 @@ export const getToolbarToolIcon = (type: CustomizableToolbarTool) =>
     ? mermaidLogoIcon
     : type === "magicframe"
     ? MagicIcon
+    : type === "table"
+    ? TableIcon
     : TOOLS[type].icon;
 
 /**
@@ -203,11 +160,7 @@ export const getToolShortcut = (type: ToolbarToolType) => {
     : letter || numericKey;
 };
 
-export const findShapeByKey = (
-  key: string,
-  app: AppClassProperties,
-  shiftKey: boolean = false,
-) => {
+export const findShapeByKey = (key: string, shiftKey: boolean = false) => {
   // CapsLock-insensitive: the caller excludes every modifier but shift, and
   // shift is matched explicitly below, so a capital letter on its own means
   // CapsLock
@@ -226,11 +179,7 @@ export const findShapeByKey = (
           ? letterKey === lowerKey
           : letterKey.includes(lowerKey)))
     ) {
-      // the selection shortcut activates whichever selection tool the user
-      // prefers (selection or lasso)
-      return type === "selection"
-        ? app.state.preferredSelectionTool.type
-        : type;
+      return type;
     }
   }
   return null;
@@ -307,11 +256,6 @@ const createToolButton = (
         aria-label={label}
         aria-keyshortcuts={shortcut ?? undefined}
         data-testid={`toolbar-${type}`}
-        onPointerDown={(event) => {
-          // a draggable tool can be dragged out onto the canvas; a press that
-          // stays put is still a click (`onSelect`)
-          app.toolDrag.handleButtonPointerDown(type, event.nativeEvent);
-        }}
         onSelect={({ pointerType }) => {
           if (!app.state.penDetected && pointerType === "pen") {
             app.togglePenMode(true);
@@ -336,7 +280,6 @@ const createToolButton = (
   return ToolButtonComponent;
 };
 
-export const HandToolButton = createToolButton("hand");
 export const RectangleToolButton = createToolButton("rectangle");
 export const DiamondToolButton = createToolButton("diamond");
 export const EllipseToolButton = createToolButton("ellipse");
@@ -344,46 +287,18 @@ export const ArrowToolButton = createToolButton("arrow");
 export const LineToolButton = createToolButton("line");
 export const FreedrawToolButton = createToolButton("freedraw");
 export const TextToolButton = createToolButton("text");
-export const StickyNoteToolButton = createToolButton("stickynote");
 export const ImageToolButton = createToolButton("image");
 export const EraserToolButton = createToolButton("eraser");
 export const FrameToolButton = createToolButton("frame");
 
-/**
- * The selection tool button — pointer-clicking it while the selection tool
- * is active switches to lasso.
- */
-export const SelectionToolButton = createToolButton("selection", {
-  onSelect: (app, { pointerType }) => {
-    if (
-      app.state.activeTool.type === "selection" &&
-      pointerType !== null &&
-      !app.state.toolbarHiddenTools.includes("lasso")
-    ) {
-      // pointer-clicking the active selection tool switches to lasso;
-      // keyboard/AT activation stays on selection
-      app.setActiveTool({ type: "lasso" });
-      return;
-    }
-
-    if (app.state.activeTool.type !== "selection") {
-      trackEvent("toolbar", "selection", "ui");
-      app.setActiveTool({ type: "selection" });
-    }
-  },
-});
-
-/**
- * Rendered in place of the selection button when lasso is the preferred
- * selection tool; the selection shortcut activates it then.
- */
 export const LassoToolButton = createToolButton("lasso", {
-  shortcutType: "selection",
+  onSelect: (app) =>
+    app.setActiveTool({
+      type: app.state.activeTool.type === "lasso" ? "selection" : "lasso",
+    }),
 });
 
 const TOOL_BUTTONS = {
-  hand: HandToolButton,
-  selection: SelectionToolButton,
   lasso: LassoToolButton,
   rectangle: RectangleToolButton,
   diamond: DiamondToolButton,
@@ -391,15 +306,10 @@ const TOOL_BUTTONS = {
   arrow: ArrowToolButton,
   line: LineToolButton,
   freedraw: FreedrawToolButton,
-  autoshape: createToolButton("autoshape"),
   text: TextToolButton,
-  stickynote: StickyNoteToolButton,
   eraser: EraserToolButton,
   image: ImageToolButton,
   frame: FrameToolButton,
-  embeddable: createToolButton("embeddable"),
-  laser: createToolButton("laser"),
-  bucketfill: createToolButton("bucketfill"),
   magicframe: createToolButton("magicframe", {
     onSelect: (app) => app.onMagicframeToolSelect(),
   }),
@@ -409,6 +319,22 @@ export const ToolbarToolButton = ({
   type,
   ...props
 }: ToolButtonComponentProps & { type: CustomizableToolbarTool }) => {
+  if (type === "table") {
+    const label = getToolbarToolLabel(type);
+    return (
+      <IconButton
+        type="button"
+        icon={TableIcon}
+        title={label}
+        aria-label={label}
+        data-testid="toolbar-table"
+        disabled={
+          !props.app.isInteractionEnabled() || props.app.state.viewModeEnabled
+        }
+        onClick={() => props.app.setOpenDialog({ name: "insertTable" })}
+      />
+    );
+  }
   if (type === "mermaid") {
     const label = getToolbarToolLabel(type);
     return (
@@ -424,128 +350,4 @@ export const ToolbarToolButton = ({
   }
   const ToolButton = TOOL_BUTTONS[type];
   return <ToolButton {...props} />;
-};
-
-/**
- * The selection ⇄ lasso popover used in compact (tablet) and mobile
- * toolbars; picking an option also makes it the preferred selection tool.
- */
-export const SelectionToolPopover = ({
-  app,
-  activeTool,
-  setAppState,
-}: {
-  app: AppClassProperties;
-  activeTool: UIAppState["activeTool"];
-  setAppState: React.Component<any, AppState>["setState"];
-}) => {
-  const SELECTION_TOOLS = [
-    {
-      type: "selection",
-      icon: TOOLS.selection.icon,
-      fillable: TOOLS.selection.fillable,
-      title: capitalizeString(t("toolBar.selection")),
-    },
-    {
-      type: "lasso",
-      icon: TOOLS.lasso.icon,
-      fillable: TOOLS.lasso.fillable,
-      title: capitalizeString(t("toolBar.lasso")),
-    },
-  ] as const;
-  const options = SELECTION_TOOLS.filter(
-    ({ type }) => !app.state.toolbarHiddenTools.includes(type),
-  );
-
-  const displayedOption =
-    options.find(
-      (tool) => tool.type === app.state.preferredSelectionTool.type,
-    ) || options[0];
-  if (!displayedOption) {
-    return null;
-  }
-
-  return (
-    <ToolPopover
-      app={app}
-      options={options}
-      activeTool={activeTool}
-      data-testid={`toolbar-${
-        options.length > 1 ? "selection" : displayedOption.type
-      }`}
-      onToolChange={(type: string) => {
-        if (type === "selection" || type === "lasso") {
-          app.setActiveTool({ type });
-          setAppState({
-            preferredSelectionTool: { type, initialized: true },
-          });
-        }
-      }}
-      displayedOption={displayedOption}
-    />
-  );
-};
-
-/**
- * The freedraw ⇄ draw-shape popover used in compact (tablet) and mobile
- * toolbars. The trigger remembers and displays the most recently used option.
- */
-export const FreedrawToolPopover = ({
-  app,
-  activeTool,
-}: {
-  app: AppClassProperties;
-  activeTool: UIAppState["activeTool"];
-}) => {
-  const DRAWING_TOOLS = [
-    {
-      type: "freedraw",
-      icon: TOOLS.freedraw.icon,
-      fillable: TOOLS.freedraw.fillable,
-      title: capitalizeString(t("toolBar.freedraw")),
-    },
-    {
-      type: "autoshape",
-      icon: TOOLS.autoshape.icon,
-      fillable: TOOLS.autoshape.fillable,
-      title: capitalizeString(t("toolBar.autoshape")),
-    },
-  ] as const;
-
-  const [lastDrawingTool, setLastDrawingTool] = useState<
-    typeof DRAWING_TOOLS[number]["type"]
-  >(activeTool.type === "autoshape" ? "autoshape" : "freedraw");
-
-  useEffect(() => {
-    if (activeTool.type === "freedraw" || activeTool.type === "autoshape") {
-      setLastDrawingTool(activeTool.type);
-    }
-  }, [activeTool.type]);
-
-  const options = DRAWING_TOOLS.filter(
-    ({ type }) => !app.state.toolbarHiddenTools.includes(type),
-  );
-  const displayedOption =
-    options.find((tool) => tool.type === lastDrawingTool) || options[0];
-  if (!displayedOption) {
-    return null;
-  }
-
-  return (
-    <ToolPopover
-      app={app}
-      options={options}
-      activeTool={activeTool}
-      data-testid={`toolbar-${
-        options.length > 1 ? "freedraw" : displayedOption.type
-      }`}
-      onToolChange={(type: string) => {
-        if (type === "freedraw" || type === "autoshape") {
-          setLastDrawingTool(type);
-          app.setActiveTool({ type });
-        }
-      }}
-      displayedOption={displayedOption}
-    />
-  );
 };

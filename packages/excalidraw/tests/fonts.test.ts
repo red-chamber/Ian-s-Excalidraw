@@ -1006,7 +1006,6 @@ describe("AppFonts.isFontBlocked", () => {
       isExporting: false,
       scale: 1,
       canvasBackgroundColor: "#fff",
-      embedsValidationStatus: new Map(),
       elementsPendingErasure: new Set(),
       pendingFlowchartNodes: null,
       theme: "light",

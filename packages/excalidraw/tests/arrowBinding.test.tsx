@@ -284,7 +284,7 @@ describe("Arrow binding – non-default case (bindingPreference: disabled)", () 
       });
 
       // Move the elbow arrow
-      UI.clickTool("selection");
+      UI.useSelectionPointer();
 
       const insideRectanglePoint = pointFrom<GlobalPoint>(1010, 570);
       const originalArrowEndGlobal = pointFrom<GlobalPoint>(

@@ -25,7 +25,6 @@ describe("element creation time", () => {
     "image",
     "frame",
     "magicframe",
-    "embeddable",
     "iframe",
   ] as const)("initializes a new %s before any capture", (type) => {
     vi.spyOn(common, "getUpdatedTimestamp").mockReturnValue(123);

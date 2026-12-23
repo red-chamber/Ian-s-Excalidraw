@@ -21,8 +21,6 @@ export const showSelectedShapeActions = (
         (appState.editingTextElement ||
           (appState.activeTool.type !== "selection" &&
             appState.activeTool.type !== "lasso" &&
-            appState.activeTool.type !== "eraser" &&
-            appState.activeTool.type !== "hand" &&
-            appState.activeTool.type !== "laser"))) ||
+            appState.activeTool.type !== "eraser"))) ||
         getSelectedElements(elements, appState).length),
   );

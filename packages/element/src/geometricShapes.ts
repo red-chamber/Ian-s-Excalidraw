@@ -42,7 +42,6 @@ import type {
   ExcalidrawBindableElement,
   ExcalidrawDiamondElement,
   ExcalidrawEllipseElement,
-  ExcalidrawEmbeddableElement,
   ExcalidrawFrameLikeElement,
   ExcalidrawFreeDrawElement,
   ExcalidrawIframeElement,
@@ -50,7 +49,6 @@ import type {
   ExcalidrawLinearElement,
   ExcalidrawRectangleElement,
   ExcalidrawSelectionElement,
-  ExcalidrawStickyNoteElement,
   ExcalidrawTextElement,
 } from "./types";
 
@@ -102,10 +100,8 @@ export type GeometricShape<Point extends GlobalPoint | LocalPoint> =
 
 type RectangularElement =
   | ExcalidrawRectangleElement
-  | ExcalidrawStickyNoteElement
   | ExcalidrawDiamondElement
   | ExcalidrawFrameLikeElement
-  | ExcalidrawEmbeddableElement
   | ExcalidrawImageElement
   | ExcalidrawIframeElement
   | ExcalidrawTextElement

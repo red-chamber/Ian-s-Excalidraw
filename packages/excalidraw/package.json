@@ -136,7 +136,7 @@
     "@excalidraw/element": "workspace:*",
     "@excalidraw/fractional-indexing": "workspace:*",
     "@excalidraw/history": "workspace:*",
-    "@excalidraw/laser-pointer": "workspace:*",
+    "@excalidraw/stroke-trail": "workspace:*",
     "@excalidraw/math": "workspace:*",
     "@excalidraw/mermaid-to-excalidraw": "3.6.0",
     "@excalidraw/sloppy": "workspace:*",

@@ -497,9 +497,9 @@ describe("command palette", () => {
       API.setElements([rectangle]);
 
       await openCommandPalette();
-      await runCommand("Zen mode");
+      await runCommand("Toggle grid");
       await waitFor(() => expect(h.state.openDialog).toBe(null));
-      expect(h.state.zenModeEnabled).toBe(true);
+      expect(h.state.gridModeEnabled).toBe(true);
 
       API.setSelectedElements([rectangle]);
       await openCommandPalette();
@@ -519,14 +519,14 @@ describe("command palette", () => {
 
       // e.g. a collaborator deleted the selected element
       API.setSelectedElements([]);
-      await waitFor(() => expect(getRecentItems()[0]).toBe("Zen mode"));
+      await waitFor(() => expect(getRecentItems()[0]).toBe("Toggle grid"));
       expect(getRecentItems()).not.toContain("Flip horizontal");
-      expect(getSelectedName()).toBe("Zen mode");
+      expect(getSelectedName()).toBe("Toggle grid");
       expect(getCommandNames()).not.toContain("Zoom to selection");
       expect(getCommandNames()).toContain(zoomToFitEnlarge);
 
       Keyboard.keyPress(KEYS.ENTER);
-      await waitFor(() => expect(h.state.zenModeEnabled).toBe(false));
+      await waitFor(() => expect(h.state.gridModeEnabled).toBe(false));
     });
 
     it("stays on a recently used library item when the scene changes", async () => {

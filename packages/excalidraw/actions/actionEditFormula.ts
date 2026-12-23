@@ -21,7 +21,6 @@ export const editFormulaAction = (elementId: string): Action => ({
       appState: {
         openDialog: { name: "editFormula", elementId },
         viewModeEnabled: state.viewModeEnabled,
-        zenModeEnabled: state.zenModeEnabled,
         theme: state.theme,
       },
       captureUpdate: CaptureUpdateAction.NEVER,

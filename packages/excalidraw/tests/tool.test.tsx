@@ -85,42 +85,19 @@ describe("findShapeByKey()", () => {
       },
     } as AppClassProperties);
 
-  it("selection shortcuts activate selection when it's preferred", () => {
-    const app = appWithPreferredTool("selection");
-
-    expect(findShapeByKey("v", app)).toBe("selection");
-    expect(findShapeByKey("1", app)).toBe("selection");
-  });
-
-  it("selection shortcuts activate lasso when it's preferred", () => {
-    const app = appWithPreferredTool("lasso");
-
-    expect(findShapeByKey("v", app)).toBe("lasso");
-    expect(findShapeByKey("1", app)).toBe("lasso");
-  });
-
   it("letter shortcuts are CapsLock-insensitive", () => {
     const app = appWithPreferredTool("selection");
 
-    expect(findShapeByKey("V", app)).toBe("selection");
-    expect(findShapeByKey("R", app)).toBe("rectangle");
-    expect(findShapeByKey("X", app)).toBe("freedraw");
-  });
-
-  it("matches shift-bound tools only when shift is held", () => {
-    const app = appWithPreferredTool("selection");
-
-    expect(findShapeByKey("X", app, true)).toBe("autoshape");
-    expect(findShapeByKey("x", app, true)).toBe("autoshape");
-    // Pressing "X" while CapsLock is active (no shift) stays freedraw
-    expect(findShapeByKey("X", app, false)).toBe("freedraw");
+    expect(findShapeByKey("V")).toBeNull();
+    expect(findShapeByKey("R")).toBe("rectangle");
+    expect(findShapeByKey("X")).toBe("freedraw");
   });
 
   it("does not match plain-bound tools when shift is held", () => {
     const app = appWithPreferredTool("selection");
 
-    expect(findShapeByKey("R", app, true)).toBeNull();
-    expect(findShapeByKey("V", app, true)).toBeNull();
+    expect(findShapeByKey("R", true)).toBeNull();
+    expect(findShapeByKey("V", true)).toBeNull();
   });
 });
 
@@ -238,8 +215,8 @@ describe("props.activeTool (forced tool)", () => {
   });
 
   it("snaps back when internal flows reset the tool", async () => {
-    await render(<Excalidraw activeTool={{ type: "laser" }} />);
-    expect(h.state.activeTool.type).toBe("laser");
+    await render(<Excalidraw activeTool={{ type: "ellipse" }} />);
+    expect(h.state.activeTool.type).toBe("ellipse");
 
     // simulate a funnel-bypassing writer (restore on scene load,
     // actionFinalize, ...)
@@ -248,7 +225,7 @@ describe("props.activeTool (forced tool)", () => {
         activeTool: updateActiveTool(h.state, { type: "selection" }),
       });
     });
-    expect(h.state.activeTool.type).toBe("laser");
+    expect(h.state.activeTool.type).toBe("ellipse");
   });
 
   it("renders non-forced toolbar buttons disabled and gates the tool lock", async () => {
@@ -278,10 +255,10 @@ describe("props.activeTool (forced tool)", () => {
     );
     expect(frameItem).not.toBe(null);
     expect(frameItem!.disabled).toBe(true);
-    const laserItem = document.querySelector<HTMLButtonElement>(
-      '[data-testid="toolbar-laser"]',
+    const diamondItem = document.querySelector<HTMLButtonElement>(
+      '[data-testid="toolbar-diamond"]',
     );
-    expect(laserItem!.disabled).toBe(true);
+    expect(diamondItem!.disabled).toBe(true);
 
     // Q (toggle tool lock) is ignored — locking is implied while forced
     expect(h.state.activeTool.locked).toBe(false);
@@ -297,54 +274,6 @@ describe("props.activeTool (forced tool)", () => {
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining(`"image" tool cannot be forced`),
     );
-  });
-
-  it("composes with interaction.enabled.tools (presenter → viewer)", async () => {
-    await render(
-      <Excalidraw
-        activeTool={{ type: "laser" }}
-        interaction={{ enabled: { tools: { laser: true } } }}
-      />,
-    );
-    // presenter: forced laser while otherwise non-interactive
-    expect(h.state.activeTool.type).toBe("laser");
-    expect(h.app.isInteractionEnabled()).toBe(false);
-    expect(h.app.isToolSupported("laser")).toBe(true);
-    // the laser cursor applies without any pointer interaction
-    expect(GlobalTestState.interactiveCanvas.style.cursor).toContain("url(");
-
-    // viewer: fully inert, tool resolves to the default selection
-    GlobalTestState.renderResult.rerender(
-      <Excalidraw activeTool={{ type: "selection" }} interaction={false} />,
-    );
-    expect(h.state.activeTool.type).toBe("selection");
-
-    // back to presenter
-    GlobalTestState.renderResult.rerender(
-      <Excalidraw
-        activeTool={{ type: "laser" }}
-        interaction={{ enabled: { tools: { laser: true } } }}
-      />,
-    );
-    expect(h.state.activeTool.type).toBe("laser");
-  });
-
-  it("forcing a non-activatable tool resolves to selection until activatable", async () => {
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await render(
-      <Excalidraw activeTool={{ type: "laser" }} interaction={false} />,
-    );
-    expect(h.state.activeTool.type).toBe("selection");
-    expect(warnSpy).toHaveBeenCalled();
-
-    // the tool becomes activatable → the forced tool applies
-    GlobalTestState.renderResult.rerender(
-      <Excalidraw
-        activeTool={{ type: "laser" }}
-        interaction={{ enabled: { tools: { laser: true } } }}
-      />,
-    );
-    expect(h.state.activeTool.type).toBe("laser");
   });
 });
 
@@ -378,10 +307,8 @@ describe("toolbar", () => {
     await render(<Excalidraw />);
     const badge = (type: string) =>
       queryTool(type)?.querySelector(".ToolIcon__keybinding")?.textContent;
-    expect(badge("selection")).toBe("V");
     expect(badge("rectangle")).toBe("R");
     expect(badge("text")).toBe("T");
-    expect(badge("stickynote")).toBe("N");
     expect(badge("eraser")).toBe("E");
   });
 });
